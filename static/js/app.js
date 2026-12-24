@@ -1,4 +1,5 @@
 import { Eggy } from "./eggy.js";
+import { LANG, LOCALE, tr, num } from "./i18n.js";
 
 const $ = (sel) => document.querySelector(sel);
 const el = {
@@ -39,9 +40,10 @@ const state = {
     chart: null,
 };
 
-const fa = (value) => Number(value).toLocaleString("fa-IR");
-const timeFmt = new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" });
-const dateFmt = new Intl.DateTimeFormat("fa-IR", { day: "numeric", month: "long" });
+const fa = (value) => num(value);
+const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" });
+const dateFmt = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "long" });
+const weekdayFmt = new Intl.DateTimeFormat(LOCALE, { weekday: "short" });
 
 function parseDate(value) {
     const d = new Date(value);
@@ -52,13 +54,13 @@ function relativeTime(value) {
     const date = parseDate(value);
     const diff = Math.max(0, Date.now() - date.getTime());
     const minutes = Math.floor(diff / 60000);
-    if (minutes < 1) return "همین حالا";
-    if (minutes < 60) return `${fa(minutes)} دقیقه پیش`;
+    if (minutes < 1) return tr("just_now");
+    if (minutes < 60) return tr("minutes_ago", { count: fa(minutes) });
     const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${fa(hours)} ساعت پیش`;
+    if (hours < 24) return tr("hours_ago", { count: fa(hours) });
     const days = Math.floor(hours / 24);
-    if (days === 1) return "دیروز";
-    if (days < 7) return `${fa(days)} روز پیش`;
+    if (days === 1) return tr("yesterday");
+    if (days < 7) return tr("days_ago", { count: fa(days) });
     return dateFmt.format(date);
 }
 
@@ -78,18 +80,23 @@ async function api(url, options = {}) {
         data = null;
     }
     if (!res.ok) {
-        throw new Error((data && data.error) || "درخواست ناموفق بود.");
+        throw new Error((data && data.error) || tr("request_failed"));
     }
     return data;
 }
 
 function toast(message, type = "info", title) {
-    const titles = { success: "انجام شد", info: "تُز", warning: "توجه", error: "خطا" };
+    const titles = {
+        success: tr("toast_done"),
+        info: tr("toast_info"),
+        warning: tr("toast_warning"),
+        error: tr("toast_error"),
+    };
     Eggy({
         title: title || titles[type] || titles.info,
         message,
         type,
-        position: "bottom-left",
+        position: "bottom-right",
         duration: 2800,
         progressBar: false,
     });
@@ -128,7 +135,9 @@ function renderConversations() {
 
         const meta = document.createElement("span");
         meta.className = "conv-meta";
-        const count = conv.message_count ? `${fa(conv.message_count)} پیام · ` : "";
+        const count = conv.message_count
+            ? `${tr("message_count_meta", { count: fa(conv.message_count) })} · `
+            : "";
         meta.textContent = count + relativeTime(conv.updated_at);
 
         openBtn.append(title, meta);
@@ -140,7 +149,7 @@ function renderConversations() {
         const delBtn = document.createElement("button");
         delBtn.type = "button";
         delBtn.className = "conv-delete";
-        delBtn.setAttribute("aria-label", `حذف گفتگوی ${conv.title}`);
+        delBtn.setAttribute("aria-label", tr("delete_conv_aria", { title: conv.title }));
         delBtn.innerHTML = '<i class="bi bi-trash3" aria-hidden="true"></i>';
         delBtn.addEventListener("click", () => removeConversation(conv.id, conv.title));
 
@@ -150,9 +159,9 @@ function renderConversations() {
 }
 
 function setActiveHeader(title, hasConversation) {
-    el.convTitle.textContent = title || "گفتگوی تازه";
+    el.convTitle.textContent = title || tr("new_conversation");
     el.renameBtn.hidden = !hasConversation;
-    document.title = hasConversation ? `${title} — تُز` : "تُز — گفتگوی روشن با هوش مصنوعی";
+    document.title = hasConversation ? `${title} — ${tr("app_name")}` : tr("app_title");
 }
 
 function createMessageNode(message, { streaming = false } = {}) {
@@ -172,7 +181,7 @@ function createMessageNode(message, { streaming = false } = {}) {
 
     const who = document.createElement("span");
     who.className = "msg-who";
-    who.textContent = message.role === "user" ? "تو" : "تُز";
+    who.textContent = message.role === "user" ? tr("you") : tr("assistant_name");
     head.append(who);
 
     const time = document.createElement("time");
@@ -185,7 +194,7 @@ function createMessageNode(message, { streaming = false } = {}) {
         const copyBtn = document.createElement("button");
         copyBtn.type = "button";
         copyBtn.className = "msg-copy";
-        copyBtn.setAttribute("aria-label", "کپی پاسخ");
+        copyBtn.setAttribute("aria-label", tr("copy_reply"));
         copyBtn.innerHTML = '<i class="bi bi-copy" aria-hidden="true"></i>';
         copyBtn.addEventListener("click", () => copyText(message.content));
         head.append(copyBtn);
@@ -206,9 +215,9 @@ function createTypingNode() {
     article.innerHTML = `
         <div class="msg-head">
             <span class="msg-mark"><img src="/static/images/icon-wb.jpg" alt="" width="22" height="22"></span>
-            <span class="msg-who">تُز</span>
+            <span class="msg-who">${tr("assistant_name")}</span>
         </div>
-        <div class="msg-body"><span class="typing" aria-label="در حال نوشتن"><span></span><span></span><span></span></span></div>
+        <div class="msg-body"><span class="typing" aria-label="${tr("typing")}"><span></span><span></span><span></span></span></div>
     `;
     return article;
 }
@@ -216,9 +225,9 @@ function createTypingNode() {
 async function copyText(text) {
     try {
         await navigator.clipboard.writeText(text);
-        toast("پاسخ در حافظه کپی شد.", "success");
+        toast(tr("copied"), "success");
     } catch {
-        toast("کپی خودکار ممکن نشد.", "warning");
+        toast(tr("copy_failed"), "warning");
     }
 }
 
@@ -227,13 +236,6 @@ function appendUserMessage(message) {
     const { article } = createMessageNode(message);
     el.thread.append(article);
     scrollToBottom(true);
-}
-
-function appendAssistantMessage(message) {
-    const { article, body } = createMessageNode(message);
-    el.thread.append(article);
-    scrollToBottom(true);
-    return { article, body };
 }
 
 async function loadConversations() {
@@ -247,7 +249,7 @@ async function loadConversations() {
 
 async function openConversation(id) {
     if (state.streaming) {
-        toast("تا پایان پاسخ فعلی صبر کن.", "warning");
+        toast(tr("wait_stream"), "warning");
         return;
     }
     try {
@@ -277,7 +279,7 @@ async function openConversation(id) {
 
 function startNewConversation() {
     if (state.streaming) {
-        toast("تا پایان پاسخ فعلی صبر کن.", "warning");
+        toast(tr("wait_stream"), "warning");
         return;
     }
     state.activeId = null;
@@ -290,13 +292,13 @@ function startNewConversation() {
 }
 
 async function removeConversation(id, title) {
-    if (!window.confirm(`گفتگوی «${title}» حذف شود؟`)) return;
+    if (!window.confirm(tr("delete_confirm", { title }))) return;
     try {
         await api(`/api/conversations/${id}`, { method: "DELETE" });
         if (state.activeId === id) startNewConversation();
         state.conversations = state.conversations.filter((c) => c.id !== id);
         renderConversations();
-        toast("گفتگو حذف شد.", "success");
+        toast(tr("conv_deleted"), "success");
     } catch (err) {
         toast(err.message, "error");
     }
@@ -310,7 +312,7 @@ function startRename() {
     input.className = "rename-input";
     input.value = current;
     input.maxLength = 120;
-    input.setAttribute("aria-label", "نام تازهٔ گفتگو");
+    input.setAttribute("aria-label", tr("rename_aria"));
     el.convTitle.replaceWith(input);
     input.focus();
     input.select();
@@ -332,7 +334,7 @@ function startRename() {
             state.conversations.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
             setActiveHeader(updated.title, true);
             renderConversations();
-            toast("نام گفتگو عوض شد.", "success");
+            toast(tr("conv_renamed"), "success");
         } catch (err) {
             toast(err.message, "error");
         }
@@ -450,7 +452,7 @@ function renderChart(days) {
         const date = new Date(d.date + "T00:00:00");
         const today = new Date();
         const isToday = date.toDateString() === today.toDateString();
-        return isToday ? "امروز" : new Intl.DateTimeFormat("fa-IR", { weekday: "short" }).format(date);
+        return isToday ? tr("today") : weekdayFmt.format(date);
     });
     const values = days.map((d) => d.count);
 
@@ -461,10 +463,10 @@ function renderChart(days) {
             labels,
             datasets: [
                 {
-                    label: "پیام‌ها",
+                    label: tr("chart_dataset"),
                     data: values,
-                    backgroundColor: "#e6a23c",
-                    hoverBackgroundColor: "#f0b355",
+                    backgroundColor: "#f2f2f2",
+                    hoverBackgroundColor: "#ffffff",
                     borderRadius: 3,
                     borderSkipped: false,
                     maxBarThickness: 26,
@@ -478,13 +480,13 @@ function renderChart(days) {
             plugins: {
                 legend: { display: false },
                 tooltip: {
-                    backgroundColor: "#1b231d",
-                    borderColor: "rgba(236,231,217,.2)",
+                    backgroundColor: "#202020",
+                    borderColor: "rgba(255,255,255,.22)",
                     borderWidth: 1,
                     titleFont: { family: "Vazirmatn" },
                     bodyFont: { family: "Vazirmatn" },
                     callbacks: {
-                        label: (ctx) => `${fa(ctx.parsed.y)} پیام`,
+                        label: (ctx) => tr("message_unit", { count: fa(ctx.parsed.y) }),
                     },
                 },
             },
@@ -493,24 +495,73 @@ function renderChart(days) {
                     grid: { display: false },
                     border: { display: false },
                     ticks: {
-                        color: "#9aa298",
+                        color: "#a0a0a0",
                         font: { family: "Vazirmatn", size: 11 },
                     },
                 },
                 y: {
                     beginAtZero: true,
                     grace: "10%",
-                    grid: { color: "rgba(236,231,217,.08)" },
+                    grid: { color: "rgba(255,255,255,.08)" },
                     border: { display: false },
                     ticks: {
                         precision: 0,
-                        color: "#6d766e",
+                        color: "#6e6e6e",
                         font: { family: "JetBrains Mono", size: 10 },
                         callback: (v) => fa(v),
                     },
                 },
             },
         },
+    });
+}
+
+let socket = null;
+
+function connectSocket() {
+    if (typeof io === "undefined") {
+        toast(tr("err_socket_lib"), "error");
+        return;
+    }
+    socket = io({ transports: ["websocket", "polling"] });
+
+    socket.on("connect", () => {
+        if (state.activeId) socket.emit("join", { conversation_id: state.activeId });
+    });
+
+    socket.on("connect_error", () => {
+        toast(tr("err_socket_connect"), "error");
+    });
+
+    socket.on("message_created", ({ conversation, message, is_new_conversation }) => {
+        if (is_new_conversation) {
+            if (state.activeId) socket.emit("leave", { conversation_id: state.activeId });
+            state.activeId = conversation.id;
+            socket.emit("join", { conversation_id: conversation.id });
+        }
+        setActiveHeader(conversation.title, true);
+        appendUserMessage(message);
+        const typing = createTypingNode();
+        el.thread.append(typing);
+        scrollToBottom(true);
+
+        const existing = state.conversations.find((c) => c.id === conversation.id);
+        if (existing) Object.assign(existing, conversation);
+        else state.conversations.unshift(conversation);
+        state.conversations.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+        renderConversations();
+    });
+
+    socket.on("stream_start", handleStreamStart);
+    socket.on("stream_chunk", handleStreamChunk);
+    socket.on("stream_end", handleStreamEnd);
+
+    socket.on("error_message", ({ message }) => {
+        const typing = el.thread.querySelector(".is-typing");
+        if (typing) typing.remove();
+        state.streaming = false;
+        updateSendState();
+        toast(message || tr("send_failed"), "error");
     });
 }
 
@@ -564,55 +615,6 @@ function bindEvents() {
             e.preventDefault();
             startNewConversation();
         }
-    });
-}
-
-let socket = null;
-
-function connectSocket() {
-    if (typeof io === "undefined") {
-        toast("کتابخانهٔ اتصال بارگذاری نشد.", "error");
-        return;
-    }
-    socket = io({ transports: ["websocket", "polling"] });
-
-    socket.on("connect", () => {
-        if (state.activeId) socket.emit("join", { conversation_id: state.activeId });
-    });
-
-    socket.on("connect_error", () => {
-        toast("اتصال به سرور برقرار نشد. دوباره تلاش می‌شود.", "error");
-    });
-
-    socket.on("message_created", ({ conversation, message, is_new_conversation }) => {
-        if (is_new_conversation) {
-            if (state.activeId) socket.emit("leave", { conversation_id: state.activeId });
-            state.activeId = conversation.id;
-            socket.emit("join", { conversation_id: conversation.id });
-        }
-        setActiveHeader(conversation.title, true);
-        appendUserMessage(message);
-        const typing = createTypingNode();
-        el.thread.append(typing);
-        scrollToBottom(true);
-
-        const existing = state.conversations.find((c) => c.id === conversation.id);
-        if (existing) Object.assign(existing, conversation);
-        else state.conversations.unshift(conversation);
-        state.conversations.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
-        renderConversations();
-    });
-
-    socket.on("stream_start", handleStreamStart);
-    socket.on("stream_chunk", handleStreamChunk);
-    socket.on("stream_end", handleStreamEnd);
-
-    socket.on("error_message", ({ message }) => {
-        const typing = el.thread.querySelector(".is-typing");
-        if (typing) typing.remove();
-        state.streaming = false;
-        updateSendState();
-        toast(message || "پیام فرستاده نشد.", "error");
     });
 }
 

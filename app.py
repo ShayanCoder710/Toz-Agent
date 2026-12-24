@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 import os
+import re
 from datetime import datetime, timedelta, timezone
+from functools import wraps
 
-from flask import Flask, jsonify, render_template, request
-from flask_socketio import SocketIO, emit, join_room
+from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
+from flask_socketio import SocketIO, emit, join_room, leave_room
 from flask_sqlalchemy import SQLAlchemy
+from werkzeug.security import check_password_hash, generate_password_hash
 
 import config
+from i18n import TRANSLATIONS, get_lang, t
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(BASE_DIR, "instance"), exist_ok=True)
@@ -16,18 +20,43 @@ app.config.from_object(config)
 db = SQLAlchemy(app)
 socketio = SocketIO(app, async_mode="threading")
 
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,32}$")
+DEFAULT_TITLES = {"گفتگوی تازه", "New conversation"}
+
 
 def utcnow():
     return datetime.now(timezone.utc)
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    first_name = db.Column(db.String(60), nullable=False)
+    last_name = db.Column(db.String(60), nullable=False)
+    username = db.Column(db.String(32), nullable=False, unique=True, index=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    conversations = db.relationship(
+        "Conversation", back_populates="user", cascade="all, delete-orphan"
+    )
+
+    @property
+    def full_name(self):
+        return f"{self.first_name} {self.last_name}"
 
 
 class Conversation(db.Model):
     __tablename__ = "conversations"
 
     id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     title = db.Column(db.String(120), nullable=False, default="گفتگوی تازه")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    user = db.relationship("User", back_populates="conversations")
     messages = db.relationship(
         "Message",
         back_populates="conversation",
@@ -84,32 +113,184 @@ def model_status():
     }
 
 
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.user is None:
+            return redirect(url_for("login", next=request.path))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+def api_login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if g.user is None:
+            return jsonify({"error": t("err_login_required")}), 401
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+@app.before_request
+def load_context():
+    g.lang = get_lang()
+    uid = session.get("user_id")
+    g.user = db.session.get(User, uid) if uid else None
+
+
+@app.context_processor
+def inject_helpers():
+    lang = get_lang()
+    return {
+        "t": t,
+        "lang": lang,
+        "switch_lang": "en" if lang == "fa" else "fa",
+        "switch_label": TRANSLATIONS["en" if lang == "fa" else "fa"]["switch_language"],
+        "next_path": request.full_path.rstrip("?"),
+    }
+
+
+@app.get("/lang/<code>")
+def set_language(code):
+    if code in TRANSLATIONS:
+        session["lang"] = code
+    target = request.args.get("next") or request.path
+    if not target.startswith("/") or target.startswith("//"):
+        target = url_for("index")
+    response = redirect(target)
+    if code in TRANSLATIONS:
+        response.set_cookie("toz_lang", code, max_age=60 * 60 * 24 * 365, samesite="Lax")
+    return response
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if g.user is not None:
+        return redirect(url_for("index"))
+    error = None
+    values = {"first_name": "", "last_name": "", "username": ""}
+    if request.method == "POST":
+        first_name = (request.form.get("first_name") or "").strip()
+        last_name = (request.form.get("last_name") or "").strip()
+        username = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        confirm = request.form.get("confirm_password") or ""
+        values = {"first_name": first_name, "last_name": last_name, "username": username}
+        existing = (
+            User.query.filter(db.func.lower(User.username) == username.lower()).first()
+            if username
+            else None
+        )
+        if not first_name or not last_name or not username or not password or not confirm:
+            error = t("err_fill_all")
+        elif not USERNAME_RE.match(username):
+            error = t("err_invalid_username")
+        elif len(password) < 6:
+            error = t("err_password_short")
+        elif password != confirm:
+            error = t("err_password_mismatch")
+        elif existing is not None:
+            error = t("err_username_taken")
+        else:
+            user = User(
+                first_name=first_name[:60],
+                last_name=last_name[:60],
+                username=username,
+                password_hash=generate_password_hash(password),
+            )
+            db.session.add(user)
+            db.session.commit()
+            lang = g.lang
+            session.clear()
+            session["user_id"] = user.id
+            session["lang"] = lang
+            return redirect(url_for("index"))
+    return render_template("auth.html", mode="register", error=error, values=values)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if g.user is not None:
+        return redirect(url_for("index"))
+    error = None
+    username_value = ""
+    if request.method == "POST":
+        username_value = (request.form.get("username") or "").strip()
+        password = request.form.get("password") or ""
+        user = (
+            User.query.filter(db.func.lower(User.username) == username_value.lower()).first()
+            if username_value
+            else None
+        )
+        if not username_value or not password:
+            error = t("err_fill_all")
+        elif user is None or not check_password_hash(user.password_hash, password):
+            error = t("err_invalid_credentials")
+        else:
+            lang = g.lang
+            session.clear()
+            session["user_id"] = user.id
+            session["lang"] = lang
+            target = request.args.get("next") or ""
+            if not target.startswith("/") or target.startswith("//"):
+                target = url_for("index")
+            return redirect(target)
+    return render_template("auth.html", mode="login", error=error, values={"username": username_value})
+
+
+@app.post("/logout")
+def logout():
+    lang = g.lang
+    session.clear()
+    session["lang"] = lang
+    return redirect(url_for("login"))
+
+
 @app.get("/")
+@login_required
 def index():
-    return render_template("index.html", model=model_status())
+    return render_template(
+        "index.html",
+        model=model_status(),
+        user=g.user,
+        js_i18n=TRANSLATIONS[g.lang],
+    )
 
 
 @app.get("/api/conversations")
+@api_login_required
 def list_conversations():
-    rows = Conversation.query.order_by(Conversation.updated_at.desc()).all()
+    rows = (
+        Conversation.query.filter_by(user_id=g.user.id)
+        .order_by(Conversation.updated_at.desc())
+        .all()
+    )
     return jsonify([c.to_dict(with_count=True) for c in rows])
 
 
 @app.post("/api/conversations")
+@api_login_required
 def create_conversation():
     payload = request.get_json(silent=True) or {}
-    title = (payload.get("title") or "").strip()[:120] or "گفتگوی تازه"
-    conv = Conversation(title=title)
+    title = (payload.get("title") or "").strip()[:120] or t("new_conversation")
+    conv = Conversation(user_id=g.user.id, title=title)
     db.session.add(conv)
     db.session.commit()
     return jsonify(conv.to_dict(with_count=True)), 201
 
 
+def owned_conversation(conversation_id):
+    return Conversation.query.filter_by(id=conversation_id, user_id=g.user.id).first()
+
+
 @app.get("/api/conversations/<int:conversation_id>")
+@api_login_required
 def get_conversation(conversation_id):
-    conv = db.session.get(Conversation, conversation_id)
+    conv = owned_conversation(conversation_id)
     if conv is None:
-        return jsonify({"error": "گفتگو پیدا نشد."}), 404
+        return jsonify({"error": t("conv_not_found")}), 404
     return jsonify(
         {
             "conversation": conv.to_dict(with_count=True),
@@ -119,35 +300,42 @@ def get_conversation(conversation_id):
 
 
 @app.patch("/api/conversations/<int:conversation_id>")
+@api_login_required
 def rename_conversation(conversation_id):
-    conv = db.session.get(Conversation, conversation_id)
+    conv = owned_conversation(conversation_id)
     if conv is None:
-        return jsonify({"error": "گفتگو پیدا نشد."}), 404
+        return jsonify({"error": t("conv_not_found")}), 404
     payload = request.get_json(silent=True) or {}
     title = (payload.get("title") or "").strip()[:120]
     if not title:
-        return jsonify({"error": "عنوان نمی‌تواند خالی باشد."}), 400
+        return jsonify({"error": t("title_empty")}), 400
     conv.title = title
     db.session.commit()
     return jsonify(conv.to_dict(with_count=True))
 
 
 @app.delete("/api/conversations/<int:conversation_id>")
+@api_login_required
 def delete_conversation(conversation_id):
-    conv = db.session.get(Conversation, conversation_id)
+    conv = owned_conversation(conversation_id)
     if conv is None:
-        return jsonify({"error": "گفتگو پیدا نشد."}), 404
+        return jsonify({"error": t("conv_not_found")}), 404
     db.session.delete(conv)
     db.session.commit()
     return jsonify({"deleted": conversation_id})
 
 
 @app.get("/api/stats")
+@api_login_required
 def stats():
     today = utcnow().date()
     days = [today - timedelta(days=offset) for offset in range(6, -1, -1)]
     start = datetime.combine(days[0], datetime.min.time(), tzinfo=timezone.utc)
-    messages = Message.query.filter(Message.created_at >= start).all()
+    messages = (
+        Message.query.join(Conversation)
+        .filter(Conversation.user_id == g.user.id, Message.created_at >= start)
+        .all()
+    )
     buckets = {day.isoformat(): 0 for day in days}
     for msg in messages:
         created = msg.created_at
@@ -156,11 +344,17 @@ def stats():
         key = created.date().isoformat()
         if key in buckets:
             buckets[key] += 1
-    assistant_count = Message.query.filter_by(role="assistant").count()
+    assistant_count = (
+        Message.query.join(Conversation)
+        .filter(Conversation.user_id == g.user.id, Message.role == "assistant")
+        .count()
+    )
     return jsonify(
         {
-            "conversations": Conversation.query.count(),
-            "messages": Message.query.count(),
+            "conversations": Conversation.query.filter_by(user_id=g.user.id).count(),
+            "messages": Message.query.join(Conversation)
+            .filter(Conversation.user_id == g.user.id)
+            .count(),
             "assistant_messages": assistant_count,
             "days": [
                 {"date": day.isoformat(), "count": buckets[day.isoformat()]} for day in days
@@ -169,22 +363,18 @@ def stats():
     )
 
 
-def generate_title(text):
+def generate_title(text, fallback):
     clean = " ".join(text.split())
     if len(clean) <= 42:
-        return clean or "گفتگوی تازه"
+        return clean or fallback
     return clean[:42].rstrip() + "…"
 
 
 # ⬇⬇ نقطهٔ اتصال مدل — نفرِ سازندهٔ مدل این تابع را با پاسخ واقعی مدل جایگزین می‌کند
-def stream_reply(conversation_id, history):
+def stream_reply(conversation_id, history, lang="fa"):
     room = f"conv-{conversation_id}"
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
-    text = (
-        "مدل هوش مصنوعی هنوز به تُز وصل نشده است. "
-        "این پاسخ آزمایشی است تا مسیر پیام‌ها و نمایش زنده درست کار کند. "
-        "پس از اتصال مدل، پاسخ واقعی از همین مسیر نمایش داده می‌شود."
-    )
+    text = TRANSLATIONS.get(lang, TRANSLATIONS["fa"])["stub_reply"]
     parts = []
     for index, word in enumerate(text.split(" ")):
         piece = word if index == 0 else " " + word
@@ -215,20 +405,20 @@ def stream_reply(conversation_id, history):
 
 @socketio.on("connect")
 def handle_connect():
+    if not session.get("user_id"):
+        return False
     emit("server_ready", {"model": model_status()})
 
 
 @socketio.on("join")
 def handle_join(data):
     conversation_id = (data or {}).get("conversation_id")
-    if conversation_id:
+    if conversation_id and session.get("user_id"):
         join_room(f"conv-{conversation_id}")
 
 
 @socketio.on("leave")
 def handle_leave(data):
-    from flask_socketio import leave_room
-
     conversation_id = (data or {}).get("conversation_id")
     if conversation_id:
         leave_room(f"conv-{conversation_id}")
@@ -238,19 +428,30 @@ def handle_leave(data):
 def handle_send_message(data):
     data = data or {}
     content = (data.get("content") or "").strip()
+    uid = session.get("user_id")
+    if not uid:
+        emit("error_message", {"message": t("err_login_required")})
+        return
     if not content:
-        emit("error_message", {"message": "پیام خالی است."})
+        emit("error_message", {"message": t("empty_message")})
         return
 
+    lang = get_lang()
     conversation_id = data.get("conversation_id")
     with app.app_context():
-        conv = db.session.get(Conversation, conversation_id) if conversation_id else None
+        conv = (
+            Conversation.query.filter_by(id=conversation_id, user_id=uid).first()
+            if conversation_id
+            else None
+        )
         if conv is None:
-            conv = Conversation(title=generate_title(content))
+            conv = Conversation(
+                user_id=uid, title=generate_title(content, t("new_conversation"))
+            )
             db.session.add(conv)
             db.session.flush()
-        elif conv.title == "گفتگوی تازه":
-            conv.title = generate_title(content)
+        elif conv.title in DEFAULT_TITLES:
+            conv.title = generate_title(content, t("new_conversation"))
 
         conv.updated_at = utcnow()
         user_message = Message(conversation_id=conv.id, role="user", content=content)
@@ -276,7 +477,7 @@ def handle_send_message(data):
         },
         to=f"conv-{conv_id}",
     )
-    socketio.start_background_task(stream_reply, conv_id, history)
+    socketio.start_background_task(stream_reply, conv_id, history, lang)
 
 
 with app.app_context():

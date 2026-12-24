@@ -1,60 +1,75 @@
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
+<html lang="{{ lang }}" dir="{{ 'rtl' if lang == 'fa' else 'ltr' }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>تُز — گفتگوی روشن با هوش مصنوعی</title>
-    <meta name="description" content="تُز، فضایی آرام برای گفتگو با هوش مصنوعی. پیام‌هایت را بنویس، گفتگوها را نگه دار و پاسخ‌ها را زنده ببین.">
-    <meta name="theme-color" content="#0c0f0d">
-    <meta property="og:title" content="تُز — گفتگوی روشن با هوش مصنوعی">
-    <meta property="og:description" content="فضایی آرام برای گفتگو با هوش مصنوعی.">
+    <title>{{ t('app_title') }}</title>
+    <meta name="description" content="{{ t('app_desc') }}">
+    <meta name="theme-color" content="#0a0a0a">
+    <meta property="og:title" content="{{ t('app_title') }}">
+    <meta property="og:description" content="{{ t('og_desc') }}">
     <meta property="og:type" content="website">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/icon.png') }}">
-    <link rel="preload" href="{{ url_for('static', filename='fonts/vazirmatn-variable.woff2') }}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Medium.ttf') }}" as="font" type="font/ttf" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <a class="skip-link" href="#input">پرش به نوشتن پیام</a>
+    <a class="skip-link" href="#input">{{ t('skip_to_input') }}</a>
 
     <div class="app" id="app" data-model-connected="{{ '1' if model.connected else '0' }}">
-        <aside class="sidebar" id="sidebar" aria-label="گفتگوها">
+        <aside class="sidebar" id="sidebar" aria-label="{{ t('conversations') }}">
             <div class="brand">
                 <img class="brand-mark" src="{{ url_for('static', filename='images/icon-wb.jpg') }}" alt="" width="44" height="44">
                 <div class="brand-text">
-                    <span class="brand-name">تُز</span>
-                    <span class="brand-tag">گفتگوی روشن</span>
+                    <span class="brand-name">{{ t('app_name') }}</span>
+                    <span class="brand-tag">{{ t('brand_tag') }}</span>
                 </div>
-                <button type="button" class="icon-btn sidebar-close" id="sidebarClose" aria-label="بستن فهرست گفتگوها">
+                <button type="button" class="icon-btn sidebar-close" id="sidebarClose" aria-label="{{ t('close_conversations') }}">
                     <i class="bi bi-x-lg" aria-hidden="true"></i>
                 </button>
             </div>
 
             <button type="button" class="new-chat" id="newChatBtn">
                 <i class="bi bi-plus-lg" aria-hidden="true"></i>
-                <span>گفتگوی تازه</span>
+                <span>{{ t('new_conversation') }}</span>
                 <kbd>N</kbd>
             </button>
 
-            <nav class="conv-nav" aria-label="فهرست گفتگوها">
-                <p class="section-label">گفتگوها</p>
+            <nav class="conv-nav" aria-label="{{ t('conversations') }}">
+                <p class="section-label">{{ t('conversations') }}</p>
                 <ul class="conv-list" id="convList"></ul>
-                <p class="conv-empty" id="convEmpty" hidden>هنوز گفتگویی نداری. اولین پیام را بنویس.</p>
+                <p class="conv-empty" id="convEmpty" hidden>{{ t('no_conversations') }}</p>
             </nav>
 
             <div class="sidebar-foot">
                 <div class="model-state {{ 'is-live' if model.connected else '' }}" id="modelState">
                     <span class="pulse" aria-hidden="true"></span>
                     {% if model.connected %}
-                    <span>مدل: {{ model.name or 'متصل' }}</span>
+                    <span>{{ t('model_connected', name=model.name or t('model_live_fallback')) }}</span>
                     {% else %}
-                    <span>مدل: در انتظار اتصال</span>
+                    <span>{{ t('model_waiting') }}</span>
                     {% endif %}
                 </div>
-                <button type="button" class="ghost-btn" id="statsBtn">
-                    <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
-                    <span>آمار گفتگو</span>
-                </button>
+                <div class="sidebar-tools">
+                    <button type="button" class="ghost-btn" id="statsBtn">
+                        <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
+                        <span>{{ t('stats_button') }}</span>
+                    </button>
+                    <a class="ghost-btn" href="{{ url_for('set_language', code=switch_lang, next=next_path) }}" hreflang="{{ switch_lang }}" lang="{{ switch_lang }}" aria-label="{{ t('switch_language_aria') }}">
+                        <i class="bi bi-translate" aria-hidden="true"></i>
+                        <span>{{ switch_label }}</span>
+                    </a>
+                </div>
+                <div class="user-card">
+                    <span class="user-avatar" aria-hidden="true">{{ user.first_name[:1] }}{{ user.last_name[:1] }}</span>
+                    <span class="user-name">{{ user.full_name }}</span>
+                    <form method="post" action="{{ url_for('logout') }}">
+                        <button type="submit" class="icon-btn" aria-label="{{ t('logout') }}" title="{{ t('logout') }}">
+                            <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                        </button>
+                    </form>
+                </div>
             </div>
         </aside>
 
@@ -62,39 +77,39 @@
 
         <main class="main">
             <header class="topbar">
-                <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-label="باز کردن فهرست گفتگوها" aria-controls="sidebar" aria-expanded="false">
+                <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-label="{{ t('open_conversations') }}" aria-controls="sidebar" aria-expanded="false">
                     <i class="bi bi-list" aria-hidden="true"></i>
                 </button>
                 <div class="topbar-title">
-                    <span class="eyebrow">گفتگوی جاری</span>
-                    <h1 id="convTitle">گفتگوی تازه</h1>
+                    <span class="eyebrow">{{ t('current_conversation') }}</span>
+                    <h1 id="convTitle">{{ t('new_conversation') }}</h1>
                 </div>
-                <button type="button" class="icon-btn" id="renameBtn" aria-label="تغییر نام گفتگو" hidden>
+                <button type="button" class="icon-btn" id="renameBtn" aria-label="{{ t('rename_conversation') }}" hidden>
                     <i class="bi bi-pencil" aria-hidden="true"></i>
                 </button>
             </header>
 
-            <section class="messages" id="messages" aria-label="پیام‌ها">
+            <section class="messages" id="messages" aria-label="{{ t('stat_messages') }}">
                 <div class="empty" id="emptyState">
-                    <p class="empty-index">۰۱ — شروع</p>
-                    <h2 class="empty-title">امشب چه چیزی را<br>روشن کنیم؟</h2>
-                    <p class="empty-text">پیامت را بنویس. هر گفتگو در حافظهٔ تُز می‌ماند و می‌توانی بعداً به آن برگردی.</p>
-                    <div class="suggestions" role="group" aria-label="پیشنهاد شروع">
-                        <button type="button" class="suggestion" data-prompt="یک ایدهٔ تازه برای نوشتن به من بده.">
+                    <p class="empty-index">{{ t('empty_index') }}</p>
+                    <h2 class="empty-title">{{ t('empty_title_1') }}<br>{{ t('empty_title_2') }}</h2>
+                    <p class="empty-text">{{ t('empty_text') }}</p>
+                    <div class="suggestions" role="group" aria-label="{{ t('suggestions_label') }}">
+                        <button type="button" class="suggestion" data-prompt="{{ t('prompt1') }}">
                             <i class="bi bi-feather" aria-hidden="true"></i>
-                            <span>یک ایدهٔ تازه برای نوشتن</span>
+                            <span>{{ t('sug1') }}</span>
                         </button>
-                        <button type="button" class="suggestion" data-prompt="برای امروزم سه کار مهم و قابل انجام بچین.">
+                        <button type="button" class="suggestion" data-prompt="{{ t('prompt2') }}">
                             <i class="bi bi-check2-square" aria-hidden="true"></i>
-                            <span>سه کار مهم برای امروز</span>
+                            <span>{{ t('sug2') }}</span>
                         </button>
-                        <button type="button" class="suggestion" data-prompt="این متن را ساده و روشن بازنویسی کن: ">
+                        <button type="button" class="suggestion" data-prompt="{{ t('prompt3') }}">
                             <i class="bi bi-eraser" aria-hidden="true"></i>
-                            <span>متنم را ساده‌تر کن</span>
+                            <span>{{ t('sug3') }}</span>
                         </button>
-                        <button type="button" class="suggestion" data-prompt="تفاوت این دو مفهوم را با یک مثال توضیح بده: ">
+                        <button type="button" class="suggestion" data-prompt="{{ t('prompt4') }}">
                             <i class="bi bi-diagram-2" aria-hidden="true"></i>
-                            <span>یک مفهوم را ساده توضیح بده</span>
+                            <span>{{ t('sug4') }}</span>
                         </button>
                     </div>
                 </div>
@@ -103,54 +118,55 @@
 
             <form class="composer" id="composer" novalidate>
                 <div class="composer-box">
-                    <label class="sr-only" for="input">پیام تو</label>
-                    <textarea id="input" name="input" rows="1" maxlength="4000" placeholder="پیامت را اینجا بنویس…" autocomplete="off" spellcheck="true"></textarea>
-                    <button type="submit" class="send-btn" id="sendBtn" aria-label="ارسال پیام">
+                    <label class="sr-only" for="input">{{ t('message_label') }}</label>
+                    <textarea id="input" name="input" rows="1" maxlength="4000" placeholder="{{ t('placeholder') }}" autocomplete="off" spellcheck="true" dir="auto"></textarea>
+                    <button type="submit" class="send-btn" id="sendBtn" aria-label="{{ t('send_message_aria') }}">
                         <i class="bi bi-arrow-up" aria-hidden="true"></i>
                     </button>
                 </div>
                 <p class="composer-hint">
-                    <span><kbd>Enter</kbd> ارسال</span>
+                    <span><kbd>Enter</kbd> {{ t('enter_send') }}</span>
                     <span class="dot-sep" aria-hidden="true"></span>
-                    <span><kbd>Shift</kbd> + <kbd>Enter</kbd> خط تازه</span>
+                    <span><kbd>Shift</kbd> + <kbd>Enter</kbd> {{ t('shift_newline') }}</span>
                     <span class="char-count" id="charCount" aria-live="off"></span>
                 </p>
             </form>
         </main>
 
-        <aside class="drawer" id="statsDrawer" aria-label="آمار گفتگو" aria-hidden="true">
+        <aside class="drawer" id="statsDrawer" aria-label="{{ t('stats_title') }}" aria-hidden="true">
             <div class="drawer-head">
                 <div>
-                    <span class="eyebrow">دفترِ تُز</span>
-                    <h2>آمار گفتگو</h2>
+                    <span class="eyebrow">{{ t('stats_eyebrow') }}</span>
+                    <h2>{{ t('stats_title') }}</h2>
                 </div>
-                <button type="button" class="icon-btn" id="statsClose" aria-label="بستن آمار">
+                <button type="button" class="icon-btn" id="statsClose" aria-label="{{ t('stats_close') }}">
                     <i class="bi bi-x-lg" aria-hidden="true"></i>
                 </button>
             </div>
             <div class="stat-row">
                 <div class="stat">
-                    <span class="stat-label">گفتگوها</span>
+                    <span class="stat-label">{{ t('stat_conversations') }}</span>
                     <strong class="stat-value" id="statConversations">۰</strong>
                 </div>
                 <div class="stat">
-                    <span class="stat-label">پیام‌ها</span>
+                    <span class="stat-label">{{ t('stat_messages') }}</span>
                     <strong class="stat-value" id="statMessages">۰</strong>
                 </div>
                 <div class="stat">
-                    <span class="stat-label">پاسخ‌ها</span>
+                    <span class="stat-label">{{ t('stat_replies') }}</span>
                     <strong class="stat-value" id="statReplies">۰</strong>
                 </div>
             </div>
-            <p class="section-label">هفت روز گذشته</p>
+            <p class="section-label">{{ t('last_seven_days') }}</p>
             <div class="chart-wrap">
-                <canvas id="statsChart" height="220" aria-label="نمودار پیام‌های هفت روز گذشته" role="img"></canvas>
+                <canvas id="statsChart" height="220" aria-label="{{ t('chart_aria') }}" role="img"></canvas>
             </div>
-            <p class="drawer-note">نمودار تعداد پیام‌های ذخیره‌شده در هر روز است.</p>
+            <p class="drawer-note">{{ t('stats_note') }}</p>
         </aside>
         <div class="scrim scrim-drawer" id="drawerScrim" hidden></div>
     </div>
 
+    <script>window.TOZ_LANG = {{ lang|tojson }}; window.TOZ_I18N = {{ js_i18n|tojson }};</script>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
     <script type="module" src="{{ url_for('static', filename='js/app.js') }}"></script>
