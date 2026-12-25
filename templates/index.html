@@ -9,7 +9,7 @@
     <meta property="og:title" content="{{ t('app_title') }}">
     <meta property="og:description" content="{{ t('og_desc') }}">
     <meta property="og:type" content="website">
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/icon.png') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Medium.ttf') }}" as="font" type="font/ttf" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
@@ -77,7 +77,7 @@
 
         <main class="main">
             <header class="topbar">
-                <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-label="{{ t('open_conversations') }}" aria-controls="sidebar" aria-expanded="false">
+                <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-label="{{ t('hide_conversations') }}" aria-controls="sidebar" aria-expanded="true">
                     <i class="bi bi-list" aria-hidden="true"></i>
                 </button>
                 <div class="topbar-title">

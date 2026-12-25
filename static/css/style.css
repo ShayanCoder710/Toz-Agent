@@ -14,6 +14,14 @@
     font-display: swap;
 }
 
+@font-face {
+    font-family: "JetBrains Mono";
+    src: url("../fonts/JetBrainsMono-Bold.ttf") format("truetype");
+    font-weight: 100 900;
+    font-style: normal;
+    font-display: swap;
+}
+
 :root {
     --ink: #0a0a0a;
     --ink-soft: #111111;
@@ -53,6 +61,15 @@ body {
     line-height: 1.7;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+}
+
+html[dir="ltr"] body {
+    font-family: var(--mono);
+    letter-spacing: -0.01em;
+}
+
+html[dir="ltr"] .empty-title {
+    letter-spacing: -0.02em;
 }
 
 ::selection {
@@ -412,7 +429,7 @@ kbd {
 }
 
 .menu-btn {
-    display: none;
+    display: inline-flex;
 }
 
 .topbar-title {
@@ -1263,6 +1280,21 @@ html[dir="ltr"] .sidebar.is-open {
 @media (min-width: 961px) {
     html[dir="ltr"] .sidebar {
         transform: none;
+    }
+
+    .app {
+        transition: grid-template-columns 0.25s ease;
+    }
+
+    .app.is-collapsed {
+        grid-template-columns: 0 minmax(0, 1fr);
+    }
+
+    .app.is-collapsed .sidebar {
+        padding-inline: 0;
+        border-inline-end: 0;
+        overflow: hidden;
+        visibility: hidden;
     }
 }
 

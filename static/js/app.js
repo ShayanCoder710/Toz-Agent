@@ -116,6 +116,19 @@ function setSidebar(open) {
     el.menuBtn.setAttribute("aria-expanded", String(open));
 }
 
+const isDesktop = () => window.matchMedia("(min-width: 961px)").matches;
+
+function setCollapsed(collapsed) {
+    el.app.classList.toggle("is-collapsed", collapsed);
+    el.menuBtn.setAttribute("aria-expanded", String(!collapsed));
+    el.menuBtn.setAttribute("aria-label", collapsed ? tr("open_conversations") : tr("hide_conversations"));
+    try {
+        localStorage.setItem("toz_sidebar_collapsed", collapsed ? "1" : "0");
+    } catch {
+        
+    }
+}
+
 function renderConversations() {
     el.convList.innerHTML = "";
     el.convEmpty.hidden = state.conversations.length > 0;
@@ -456,6 +469,7 @@ function renderChart(days) {
     });
     const values = days.map((d) => d.count);
 
+    const chartFont = LANG === "fa" ? "Vazirmatn" : "JetBrains Mono";
     if (state.chart) state.chart.destroy();
     state.chart = new Chart(el.statsChart, {
         type: "bar",
@@ -483,8 +497,8 @@ function renderChart(days) {
                     backgroundColor: "#202020",
                     borderColor: "rgba(255,255,255,.22)",
                     borderWidth: 1,
-                    titleFont: { family: "Vazirmatn" },
-                    bodyFont: { family: "Vazirmatn" },
+                    titleFont: { family: chartFont },
+                    bodyFont: { family: chartFont },
                     callbacks: {
                         label: (ctx) => tr("message_unit", { count: fa(ctx.parsed.y) }),
                     },
@@ -496,7 +510,7 @@ function renderChart(days) {
                     border: { display: false },
                     ticks: {
                         color: "#a0a0a0",
-                        font: { family: "Vazirmatn", size: 11 },
+                        font: { family: chartFont, size: 11 },
                     },
                 },
                 y: {
@@ -586,7 +600,10 @@ function bindEvents() {
     el.newChatBtn.addEventListener("click", startNewConversation);
     el.renameBtn.addEventListener("click", startRename);
 
-    el.menuBtn.addEventListener("click", () => setSidebar(true));
+    el.menuBtn.addEventListener("click", () => {
+        if (isDesktop()) setCollapsed(!el.app.classList.contains("is-collapsed"));
+        else setSidebar(true);
+    });
     el.sidebarClose.addEventListener("click", () => setSidebar(false));
     el.scrim.addEventListener("click", () => setSidebar(false));
 
@@ -619,6 +636,18 @@ function bindEvents() {
 }
 
 function init() {
+    let collapsed = false;
+    try {
+        collapsed = localStorage.getItem("toz_sidebar_collapsed") === "1";
+    } catch {
+        collapsed = false;
+    }
+    if (isDesktop()) {
+        if (collapsed) setCollapsed(true);
+    } else {
+        el.menuBtn.setAttribute("aria-expanded", "false");
+        el.menuBtn.setAttribute("aria-label", tr("open_conversations"));
+    }
     bindEvents();
     connectSocket();
     loadConversations();
