@@ -205,13 +205,13 @@ def get_lang():
     if has_request_context():
         lang = session.get("lang") or request.cookies.get("toz_lang")
     if lang not in TRANSLATIONS:
-        lang = "fa"
+        lang = "en"
     return lang
 
 
 def t(key, **params):
     lang = get_lang()
-    text = TRANSLATIONS[lang].get(key, TRANSLATIONS["fa"].get(key, key))
+    text = TRANSLATIONS[lang].get(key, TRANSLATIONS["en"].get(key, key))
     for name, value in params.items():
         text = text.replace("{" + name + "}", str(value))
     return text

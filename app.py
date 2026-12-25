@@ -371,10 +371,10 @@ def generate_title(text, fallback):
 
 
 # ⬇⬇ نقطهٔ اتصال مدل — نفرِ سازندهٔ مدل این تابع را با پاسخ واقعی مدل جایگزین می‌کند
-def stream_reply(conversation_id, history, lang="fa"):
+def stream_reply(conversation_id, history, lang="en"):
     room = f"conv-{conversation_id}"
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
-    text = TRANSLATIONS.get(lang, TRANSLATIONS["fa"])["stub_reply"]
+    text = TRANSLATIONS.get(lang, TRANSLATIONS["en"])["stub_reply"]
     parts = []
     for index, word in enumerate(text.split(" ")):
         piece = word if index == 0 else " " + word

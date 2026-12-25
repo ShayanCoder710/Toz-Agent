@@ -1,4 +1,4 @@
-const lang = window.TOZ_LANG || "fa";
+const lang = window.TOZ_LANG || "en";
 const dict = window.TOZ_I18N || {};
 
 export const LANG = lang;
