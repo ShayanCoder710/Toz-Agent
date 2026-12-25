@@ -96,7 +96,7 @@ function toast(message, type = "info", title) {
         title: title || titles[type] || titles.info,
         message,
         type,
-        position: "bottom-right",
+        position: LANG === "fa" ? "top-left" : "top-right",
         duration: 2800,
         progressBar: false,
     });
