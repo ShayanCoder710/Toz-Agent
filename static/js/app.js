@@ -469,7 +469,7 @@ function renderChart(days) {
     });
     const values = days.map((d) => d.count);
 
-    const chartFont = LANG === "fa" ? "Vazirmatn" : "JetBrains Mono";
+    const chartFont = LANG === "fa" ? "Vazirmatn" : '"JetBrains Mono", Vazirmatn';
     if (state.chart) state.chart.destroy();
     state.chart = new Chart(el.statsChart, {
         type: "bar",
@@ -610,16 +610,6 @@ function bindEvents() {
     el.statsBtn.addEventListener("click", openStats);
     el.statsClose.addEventListener("click", closeStats);
     el.drawerScrim.addEventListener("click", closeStats);
-
-    document.querySelectorAll(".suggestion").forEach((btn) => {
-        btn.addEventListener("click", () => {
-            el.input.value = btn.dataset.prompt || "";
-            autoGrow();
-            updateSendState();
-            el.input.focus();
-            el.input.setSelectionRange(el.input.value.length, el.input.value.length);
-        });
-    });
 
     document.addEventListener("keydown", (e) => {
         const tag = (e.target.tagName || "").toLowerCase();

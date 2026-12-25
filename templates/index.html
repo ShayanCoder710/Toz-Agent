@@ -62,7 +62,6 @@
                     </a>
                 </div>
                 <div class="user-card">
-                    <span class="user-avatar" aria-hidden="true">{{ user.first_name[:1] }}{{ user.last_name[:1] }}</span>
                     <span class="user-name">{{ user.full_name }}</span>
                     <form method="post" action="{{ url_for('logout') }}">
                         <button type="submit" class="icon-btn" aria-label="{{ t('logout') }}" title="{{ t('logout') }}">
@@ -91,27 +90,7 @@
 
             <section class="messages" id="messages" aria-label="{{ t('stat_messages') }}">
                 <div class="empty" id="emptyState">
-                    <p class="empty-index">{{ t('empty_index') }}</p>
-                    <h2 class="empty-title">{{ t('empty_title_1') }}<br>{{ t('empty_title_2') }}</h2>
-                    <p class="empty-text">{{ t('empty_text') }}</p>
-                    <div class="suggestions" role="group" aria-label="{{ t('suggestions_label') }}">
-                        <button type="button" class="suggestion" data-prompt="{{ t('prompt1') }}">
-                            <i class="bi bi-feather" aria-hidden="true"></i>
-                            <span>{{ t('sug1') }}</span>
-                        </button>
-                        <button type="button" class="suggestion" data-prompt="{{ t('prompt2') }}">
-                            <i class="bi bi-check2-square" aria-hidden="true"></i>
-                            <span>{{ t('sug2') }}</span>
-                        </button>
-                        <button type="button" class="suggestion" data-prompt="{{ t('prompt3') }}">
-                            <i class="bi bi-eraser" aria-hidden="true"></i>
-                            <span>{{ t('sug3') }}</span>
-                        </button>
-                        <button type="button" class="suggestion" data-prompt="{{ t('prompt4') }}">
-                            <i class="bi bi-diagram-2" aria-hidden="true"></i>
-                            <span>{{ t('sug4') }}</span>
-                        </button>
-                    </div>
+                    <h2 class="empty-greeting">{{ t('greeting', name=user.first_name) }}</h2>
                 </div>
                 <div class="thread" id="thread"></div>
             </section>
