@@ -8,6 +8,8 @@ SQLALCHEMY_DATABASE_URI = os.environ.get(
     "TOZ_DATABASE_URL", f"sqlite:///{BASE_DIR / 'instance' / 'toz.db'}"
 )
 SQLALCHEMY_TRACK_MODIFICATIONS = False
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
 
 # ⬇⬇ نقطهٔ اتصال مدل — نفرِ سازندهٔ مدل این بخش را پر می‌کند
 MODEL_NAME = os.environ.get("TOZ_MODEL_NAME", "")

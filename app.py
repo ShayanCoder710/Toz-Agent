@@ -106,6 +106,16 @@ def iso(value):
     return value.isoformat()
 
 
+def safe_next_path(target):
+    if not target or not isinstance(target, str):
+        return None
+    if not target.startswith("/") or target.startswith("//"):
+        return None
+    if "\\" in target or any(ord(ch) < 32 for ch in target):
+        return None
+    return target
+
+
 def model_status():
     return {
         "connected": bool(config.MODEL_BASE_URL),
@@ -156,9 +166,7 @@ def inject_helpers():
 def set_language(code):
     if code in TRANSLATIONS:
         session["lang"] = code
-    target = request.args.get("next") or request.path
-    if not target.startswith("/") or target.startswith("//"):
-        target = url_for("index")
+    target = safe_next_path(request.args.get("next")) or url_for("index")
     response = redirect(target)
     if code in TRANSLATIONS:
         response.set_cookie("toz_lang", code, max_age=60 * 60 * 24 * 365, samesite="Lax")
@@ -233,9 +241,7 @@ def login():
             session.clear()
             session["user_id"] = user.id
             session["lang"] = lang
-            target = request.args.get("next") or ""
-            if not target.startswith("/") or target.startswith("//"):
-                target = url_for("index")
+            target = safe_next_path(request.args.get("next")) or url_for("index")
             return redirect(target)
     return render_template("auth.html", mode="login", error=error, values={"username": username_value})
 
@@ -412,8 +418,16 @@ def handle_connect():
 
 @socketio.on("join")
 def handle_join(data):
-    conversation_id = (data or {}).get("conversation_id")
-    if conversation_id and session.get("user_id"):
+    uid = session.get("user_id")
+    if not uid:
+        return
+    try:
+        conversation_id = int((data or {}).get("conversation_id"))
+    except (TypeError, ValueError):
+        return
+    with app.app_context():
+        owned = Conversation.query.filter_by(id=conversation_id, user_id=uid).first()
+    if owned is not None:
         join_room(f"conv-{conversation_id}")
 
 
@@ -426,8 +440,9 @@ def handle_leave(data):
 
 @socketio.on("send_message")
 def handle_send_message(data):
-    data = data or {}
-    content = (data.get("content") or "").strip()
+    data = data if isinstance(data, dict) else {}
+    raw_content = data.get("content")
+    content = raw_content.strip() if isinstance(raw_content, str) else ""
     uid = session.get("user_id")
     if not uid:
         emit("error_message", {"message": t("err_login_required")})
@@ -437,7 +452,10 @@ def handle_send_message(data):
         return
 
     lang = get_lang()
-    conversation_id = data.get("conversation_id")
+    try:
+        conversation_id = int(data.get("conversation_id"))
+    except (TypeError, ValueError):
+        conversation_id = None
     with app.app_context():
         conv = (
             Conversation.query.filter_by(id=conversation_id, user_id=uid).first()
