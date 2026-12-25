@@ -118,7 +118,7 @@ def safe_next_path(target):
 
 def model_status():
     return {
-        "connected": bool(config.MODEL_BASE_URL),
+        "connected": config.MODEL_DIR.is_dir(),
         "name": config.MODEL_NAME or "",
     }
 
