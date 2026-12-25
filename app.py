@@ -147,7 +147,7 @@ def inject_helpers():
         "t": t,
         "lang": lang,
         "switch_lang": "en" if lang == "fa" else "fa",
-        "switch_label": TRANSLATIONS["en" if lang == "fa" else "fa"]["switch_language"],
+        "switch_label": TRANSLATIONS[lang]["switch_language"],
         "next_path": request.full_path.rstrip("?"),
     }
 

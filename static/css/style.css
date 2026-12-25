@@ -798,38 +798,71 @@ kbd {
 .eggy {
     z-index: 70;
     font-family: var(--font);
+    padding: 0.75rem;
+}
+
+html[dir="ltr"] .eggy {
+    font-family: var(--mono);
 }
 
 .eggy > div {
-    background: var(--panel-2);
-    color: var(--text);
-    border: 1px solid var(--line-strong);
-    border-radius: 8px;
-    padding: 0.9rem 1rem;
-    direction: rtl;
+    background: var(--panel-2) !important;
+    color: var(--text) !important;
+    border: 1px solid var(--line-strong) !important;
+    border-radius: 8px !important;
+    padding: 0.9rem 1rem !important;
+    direction: inherit !important;
     text-align: start;
+    gap: 0.7rem !important;
 }
 
-.eggy .title {
+.eggy > div.success,
+.eggy > div.warning,
+.eggy > div.info,
+.eggy > div.error {
+    border-color: var(--line-strong) !important;
+}
+
+.eggy > div.success svg:first-of-type,
+.eggy > div.warning svg:first-of-type,
+.eggy > div.info svg:first-of-type,
+.eggy > div.error svg:first-of-type {
+    fill: var(--amber) !important;
+}
+
+.eggy > div > div .title {
     font-weight: 700;
     font-size: 14px;
-    color: var(--amber);
+    color: var(--amber) !important;
+    margin: 0 !important;
 }
 
-.eggy .message {
+.eggy > div > div .message {
     font-size: 13.5px;
-    color: var(--muted);
-    margin-top: 3px;
+    color: var(--muted) !important;
+    margin: 3px 0 0 !important;
+    line-height: 1.8;
 }
 
-.eggy svg path {
-    fill: var(--amber);
+.eggy > div svg:first-of-type path {
+    fill: var(--amber) !important;
 }
 
-.eggy .close-btn {
+.eggy > div svg:last-of-type {
+    fill: var(--muted) !important;
     color: var(--muted);
     font-size: 18px;
     line-height: 1;
+    cursor: pointer;
+}
+
+.eggy > div svg:last-of-type path {
+    fill: var(--muted) !important;
+}
+
+.eggy > div svg:last-of-type:hover,
+.eggy > div svg:last-of-type:hover path {
+    fill: var(--text) !important;
 }
 
 .scrim {
@@ -978,11 +1011,47 @@ kbd {
     .empty {
         margin-top: 4vh;
     }
+
+    .drawer {
+        padding: 22px 18px 18px;
+    }
+
+    .eggy {
+        width: 100%;
+        max-width: 100%;
+    }
 }
 
 @media (max-width: 600px) {
     .suggestions {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .topbar {
+        height: 60px;
+        gap: 8px;
+    }
+
+    .topbar-title h1 {
+        max-width: calc(100vw - 150px);
+    }
+
+    .msg-head {
+        flex-wrap: wrap;
+        row-gap: 4px;
+    }
+
+    .composer-hint {
+        gap: 6px;
+        font-size: 11px;
+    }
+
+    .composer-box {
+        padding: 6px 6px 6px 8px;
+    }
+
+    .char-count {
+        font-size: 10px;
     }
 
     .empty-title {
