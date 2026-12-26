@@ -376,25 +376,36 @@ def generate_title(text, fallback):
     return clean[:42].rstrip() + "…"
 
 
-# ⬇⬇ نقطهٔ اتصال مدل — نفرِ سازندهٔ مدل این تابع را با پاسخ واقعی مدل جایگزین می‌کند
+# ⬇⬇ نقطهٔ اتصال مدل — نفرِ سازندهٔ مدل این تابع را با مدل خودش پر می‌کند
+# history فهرست پیام‌های گفتگو به ترتیب قدیم به جدید است ({role, content})؛ آخرین عضو پیام تازهٔ کاربر است.
+# emit_delta(piece) هر تکهٔ پاسخ را زنده به کاربر نشان می‌دهد؛ در پایان متن کامل پاسخ را برگردان.
+def generate_reply(history, lang, emit_delta):
+    text = TRANSLATIONS.get(lang, TRANSLATIONS["en"])["stub_reply"]
+    for index, word in enumerate(text.split(" ")):
+        emit_delta(word if index == 0 else " " + word)
+        socketio.sleep(0.04)
+    return text
+# ⬆⬆ پایان نقطهٔ اتصال مدل
+
+
 def stream_reply(conversation_id, history, lang="en"):
     room = f"conv-{conversation_id}"
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
-    text = TRANSLATIONS.get(lang, TRANSLATIONS["en"])["stub_reply"]
-    parts = []
-    for index, word in enumerate(text.split(" ")):
-        piece = word if index == 0 else " " + word
-        parts.append(piece)
+
+    def emit_delta(piece):
         socketio.emit(
             "stream_chunk",
             {"conversation_id": conversation_id, "delta": piece},
             to=room,
         )
-        socketio.sleep(0.04)
-    full = "".join(parts)
-    # متن بالا و حلقهٔ پخش آن را جایگزین کن؛ متن نهایی مدل را در full بریز
-    # و در صورت نیاز، history را به مدل بده (فهرست پیام‌های گفتگو با role و content)
-    # ⬆⬆ پایان نقطهٔ اتصال مدل
+
+    try:
+        full = generate_reply(history, lang, emit_delta)
+    except Exception:
+        full = ""
+    if not isinstance(full, str) or not full.strip():
+        full = TRANSLATIONS.get(lang, TRANSLATIONS["en"])["model_error"]
+        emit_delta(full)
 
     with app.app_context():
         message = Message(conversation_id=conversation_id, role="assistant", content=full)
@@ -478,11 +489,7 @@ def handle_send_message(data):
 
         conversation_payload = conv.to_dict(with_count=True)
         user_payload = user_message.to_dict()
-        history = [
-            {"role": m.role, "content": m.content}
-            for m in conv.messages
-            if m.id != user_message.id
-        ]
+        history = [{"role": m.role, "content": m.content} for m in conv.messages]
         conv_id = conv.id
 
     join_room(f"conv-{conv_id}")
