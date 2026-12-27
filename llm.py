@@ -1,10 +1,36 @@
+import http.client
 import json
+import ssl
+import time
 import urllib.error
 import urllib.request
+
+RETRY_ATTEMPTS = 3
+RETRY_DELAY = 0.6
 
 
 class ModelError(Exception):
     pass
+
+
+def connection_error_text(exc):
+    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+    if isinstance(reason, TimeoutError) or isinstance(exc, TimeoutError):
+        return "request timed out"
+    text = str(reason) or str(exc)
+    if isinstance(reason, ssl.SSLError) or "UNEXPECTED_EOF" in text or "SSL" in text:
+        return (
+            "the connection closed during TLS (SSL EOF). "
+            "Check the base URL, network or proxy and try again."
+        )
+    if (
+        isinstance(exc, (http.client.HTTPException, ConnectionError))
+        or "Remote end closed" in text
+        or "Connection reset" in text
+        or "Broken pipe" in text
+    ):
+        return "the server closed the connection. Please try again."
+    return text
 
 
 def normalize_base_url(value):
@@ -15,11 +41,12 @@ def normalize_base_url(value):
 
 
 class ModelClient:
-    def __init__(self, base_url, api_key, model, timeout=300):
+    def __init__(self, base_url, api_key, model, timeout=300, attempts=RETRY_ATTEMPTS):
         self.base_url = normalize_base_url(base_url)
         self.api_key = (api_key or "").strip()
         self.model = (model or "").strip()
         self.timeout = timeout
+        self.attempts = max(1, attempts)
 
     def _headers(self, has_body):
         headers = {"Accept": "application/json"}
@@ -39,14 +66,17 @@ class ModelClient:
             headers=self._headers(data is not None),
             method="POST" if data is not None else "GET",
         )
-        try:
-            return urllib.request.urlopen(request, timeout=self.timeout)
-        except urllib.error.HTTPError as exc:
-            raise ModelError(self._read_error(exc)) from exc
-        except urllib.error.URLError as exc:
-            raise ModelError(str(exc.reason)) from exc
-        except TimeoutError as exc:
-            raise ModelError("request timed out") from exc
+        last_error = "connection failed"
+        for attempt in range(self.attempts):
+            try:
+                return urllib.request.urlopen(request, timeout=self.timeout)
+            except urllib.error.HTTPError as exc:
+                raise ModelError(self._read_error(exc)) from exc
+            except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+                last_error = connection_error_text(exc)
+                if attempt + 1 < self.attempts:
+                    time.sleep(RETRY_DELAY * (attempt + 1))
+        raise ModelError(last_error)
 
     @staticmethod
     def _read_error(exc):
@@ -89,34 +119,50 @@ class ModelClient:
         payload = {"model": self.model, "messages": messages, "stream": True}
         if tools:
             payload["tools"] = tools
-        with self._open("/chat/completions", payload) as response:
+        attempts = self.attempts
+        for attempt in range(attempts):
+            got_data = False
             try:
-                for raw in response:
-                    line = raw.decode("utf-8", "replace").strip()
-                    if not line.startswith("data:"):
-                        continue
-                    chunk = line[5:].strip()
-                    if chunk == "[DONE]":
-                        break
-                    try:
-                        data = json.loads(chunk)
-                    except ValueError:
-                        continue
-                    if not isinstance(data, dict):
-                        continue
-                    if data.get("error"):
-                        error = data["error"]
-                        message = error.get("message") if isinstance(error, dict) else error
-                        raise ModelError(str(message))
-                    choices = data.get("choices") or []
-                    if not choices:
-                        continue
-                    delta = choices[0].get("delta") or {}
-                    content = delta.get("content")
-                    if isinstance(content, str) and content:
-                        yield "text", content
-                    for call in delta.get("tool_calls") or []:
-                        if isinstance(call, dict):
-                            yield "tool", call
-            except (TimeoutError, urllib.error.URLError) as exc:
-                raise ModelError(str(exc)) from exc
+                with self._open("/chat/completions", payload) as response:
+                    for raw in response:
+                        line = raw.decode("utf-8", "replace").strip()
+                        if not line.startswith("data:"):
+                            continue
+                        chunk = line[5:].strip()
+                        if chunk == "[DONE]":
+                            return
+                        try:
+                            data = json.loads(chunk)
+                        except ValueError:
+                            continue
+                        if not isinstance(data, dict):
+                            continue
+                        if data.get("error"):
+                            error = data["error"]
+                            message = (
+                                error.get("message") if isinstance(error, dict) else error
+                            )
+                            raise ModelError(str(message))
+                        got_data = True
+                        choices = data.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        content = delta.get("content")
+                        if isinstance(content, str) and content:
+                            yield "text", content
+                        for call in delta.get("tool_calls") or []:
+                            if isinstance(call, dict):
+                                yield "tool", call
+                if got_data:
+                    return
+                reason = "the server closed the stream before sending any data"
+            except ModelError:
+                raise
+            except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+                reason = connection_error_text(exc)
+                if got_data:
+                    raise ModelError(reason) from exc
+            if attempt + 1 >= attempts:
+                raise ModelError(reason)
+            time.sleep(RETRY_DELAY * (attempt + 1))
