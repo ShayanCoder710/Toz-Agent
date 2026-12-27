@@ -39,8 +39,10 @@ def snapshot():
     parts = []
     for target in ("memory", "user"):
         text = read_memory(target).strip()
+        _, (name, limit, _) = entry(target)
+        if len(text) > limit:
+            text = text[:limit].rstrip()
         if text:
-            _, (name, _, _) = entry(target)
             parts.append(f"{name}:\n{text}")
     return "\n\n".join(parts)
 

@@ -343,8 +343,9 @@ TOOL_SPECS = [
 ]
 
 DANGEROUS_PATTERNS = [
-    (r"\brm\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*(?:r[a-zA-Z]*f|f[a-zA-Z]*r)[a-zA-Z]*\b", "recursive or forced delete"),
-    (r"\brm\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*r[a-zA-Z]*\b", "recursive delete"),
+    (r"\brm\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*(?:[rR][a-zA-Z]*f|f[a-zA-Z]*[rR])[a-zA-Z]*\b", "recursive or forced delete"),
+    (r"\brm\b[^;&|]*\s--(?:recursive|force)\b", "recursive or forced delete"),
+    (r"\brm\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*[rR][a-zA-Z]*\b", "recursive delete"),
     (r"\bsudo\b|\bdoas\b|(?:^|[;&|]\s*)su(?:\s|$)", "administrator or user switch"),
     (r"\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-[a-zA-Z]*f", "discard uncommitted work"),
     (r"\bgit\s+push\b[^;&|]*\s(?:--force\b|-f\b|--force-with-lease\b)", "force push"),
