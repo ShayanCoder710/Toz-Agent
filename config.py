@@ -11,7 +11,14 @@ SQLALCHEMY_TRACK_MODIFICATIONS = False
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 
-# ⬇⬇ نقطهٔ اتصال مدل — نفرِ سازندهٔ مدل این بخش را پر می‌کند
-MODEL_NAME = os.environ.get("TOZ_MODEL_NAME", "")
-MODEL_DIR = Path(os.environ.get("TOZ_MODEL_DIR", BASE_DIR / "model"))
-# ⬆⬆ پایان نقطهٔ اتصال مدل
+HOST = "127.0.0.1"
+PORT = 7171
+
+DEFAULT_BASE_URL = os.environ.get("TOZ_BASE_URL", "")
+DEFAULT_API_KEY = os.environ.get("TOZ_API_KEY", "")
+DEFAULT_MODEL = os.environ.get("TOZ_MODEL", "")
+DEFAULT_WORKSPACE = os.environ.get("TOZ_WORKSPACE", str(BASE_DIR))
+
+TOOL_TIMEOUT = 120
+MAX_TOOL_ROUNDS = 16
+MAX_RESULT_CHARS = 12000
