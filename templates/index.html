@@ -10,9 +10,9 @@
     <meta property="og:description" content="{{ t('og_desc') }}">
     <meta property="og:type" content="website">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
-    <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Medium.ttf') }}" as="font" type="font/ttf" crossorigin>
+    <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Variable.woff2', v='2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='2') }}">
 </head>
 <body>
     <a class="skip-link" href="#input">{{ t('skip_to_input') }}</a>

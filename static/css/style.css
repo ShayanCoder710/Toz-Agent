@@ -1,15 +1,7 @@
 @font-face {
     font-family: "Vazirmatn";
-    src: url("../fonts/Vazirmatn-Medium.ttf") format("truetype");
-    font-weight: 100 600;
-    font-style: normal;
-    font-display: swap;
-}
-
-@font-face {
-    font-family: "Vazirmatn";
-    src: url("../fonts/Vazirmatn-ExtraBold.woff2") format("woff2");
-    font-weight: 700 900;
+    src: url("../fonts/Vazirmatn-Variable.woff2?v=2") format("woff2");
+    font-weight: 100 900;
     font-style: normal;
     font-display: swap;
 }
@@ -38,7 +30,7 @@
     --danger: #ffffff;
     --sidebar-w: 312px;
     --font: "Vazirmatn", "Noto Sans Arabic", "Tahoma", sans-serif;
-    --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+    --mono: "JetBrains Mono", "Vazirmatn", "DejaVu Sans Mono", ui-monospace, monospace;
     --ltr-font: "JetBrains Mono", "Vazirmatn", "Noto Sans Arabic", "Tahoma", sans-serif;
 }
 
