@@ -45,13 +45,19 @@
             <div class="sidebar-foot">
                 <div class="model-state {{ 'is-live' if model.connected else '' }}" id="modelState">
                     <span class="pulse" aria-hidden="true"></span>
-                    {% if model.connected %}
-                    <span>{{ t('model_connected', name=model.name or t('model_live_fallback')) }}</span>
-                    {% else %}
-                    <span>{{ t('model_waiting') }}</span>
-                    {% endif %}
+                    <span id="modelStateText">
+                        {% if model.connected %}
+                        {{ t('model_connected', name=model.name or t('model_live_fallback')) }}
+                        {% else %}
+                        {{ t('model_waiting') }}
+                        {% endif %}
+                    </span>
                 </div>
                 <div class="sidebar-tools">
+                    <button type="button" class="ghost-btn" id="settingsBtn">
+                        <i class="bi bi-sliders" aria-hidden="true"></i>
+                        <span>{{ t('settings_button') }}</span>
+                    </button>
                     <button type="button" class="ghost-btn" id="statsBtn">
                         <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
                         <span>{{ t('stats_button') }}</span>
@@ -96,6 +102,7 @@
             </section>
 
             <form class="composer" id="composer" novalidate>
+                <div class="cmd-menu" id="cmdMenu" role="listbox" hidden></div>
                 <div class="composer-box">
                     <label class="sr-only" for="input">{{ t('message_label') }}</label>
                     <textarea id="input" name="input" rows="1" maxlength="4000" placeholder="{{ t('placeholder') }}" autocomplete="off" spellcheck="true"></textarea>
@@ -107,6 +114,8 @@
                     <span><kbd>Enter</kbd> {{ t('enter_send') }}</span>
                     <span class="dot-sep" aria-hidden="true"></span>
                     <span><kbd>Shift</kbd> + <kbd>Enter</kbd> {{ t('shift_newline') }}</span>
+                    <span class="dot-sep" aria-hidden="true"></span>
+                    <span><kbd>/</kbd> {{ t('commands_hint') }}</span>
                     <span class="char-count" id="charCount" aria-live="off"></span>
                 </p>
             </form>
@@ -141,6 +150,48 @@
                 <canvas id="statsChart" height="220" aria-label="{{ t('chart_aria') }}" role="img"></canvas>
             </div>
             <p class="drawer-note">{{ t('stats_note') }}</p>
+        </aside>
+
+        <aside class="drawer drawer-right" id="settingsDrawer" aria-label="{{ t('settings_title') }}" aria-hidden="true">
+            <div class="drawer-head">
+                <div>
+                    <span class="eyebrow">{{ t('settings_eyebrow') }}</span>
+                    <h2>{{ t('settings_title') }}</h2>
+                </div>
+                <button type="button" class="icon-btn" id="settingsClose" aria-label="{{ t('settings_close') }}">
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </button>
+            </div>
+            <form class="settings-form" id="settingsForm" novalidate>
+                <div class="field">
+                    <label for="baseUrl">{{ t('base_url') }}</label>
+                    <input id="baseUrl" name="base_url" type="url" dir="ltr" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="field">
+                    <label for="apiKey">{{ t('api_key') }}</label>
+                    <input id="apiKey" name="api_key" type="password" dir="ltr" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="field">
+                    <label for="modelName">{{ t('model_name') }}</label>
+                    <div class="model-row">
+                        <input id="modelName" name="model" type="text" dir="ltr" list="modelOptions" autocomplete="off" spellcheck="false">
+                        <button type="button" class="ghost-btn" id="loadModelsBtn">
+                            <i class="bi bi-arrow-repeat" aria-hidden="true"></i>
+                            <span>{{ t('load_models') }}</span>
+                        </button>
+                    </div>
+                    <datalist id="modelOptions"></datalist>
+                </div>
+                <div class="field">
+                    <label for="workspacePath">{{ t('workspace') }}</label>
+                    <input id="workspacePath" name="workspace" type="text" dir="ltr" autocomplete="off" spellcheck="false">
+                </div>
+                <p class="drawer-note">{{ t('settings_note') }}</p>
+                <button type="submit" class="auth-submit">
+                    <span>{{ t('save_settings') }}</span>
+                    <i class="bi bi-check-lg" aria-hidden="true"></i>
+                </button>
+            </form>
         </aside>
         <div class="scrim scrim-drawer" id="drawerScrim" hidden></div>
     </div>

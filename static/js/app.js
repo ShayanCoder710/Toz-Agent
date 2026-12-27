@@ -28,6 +28,19 @@ const el = {
     statMessages: $("#statMessages"),
     statReplies: $("#statReplies"),
     statsChart: $("#statsChart"),
+    settingsBtn: $("#settingsBtn"),
+    settingsDrawer: $("#settingsDrawer"),
+    settingsClose: $("#settingsClose"),
+    settingsForm: $("#settingsForm"),
+    baseUrl: $("#baseUrl"),
+    apiKey: $("#apiKey"),
+    modelName: $("#modelName"),
+    modelOptions: $("#modelOptions"),
+    loadModelsBtn: $("#loadModelsBtn"),
+    workspacePath: $("#workspacePath"),
+    modelState: $("#modelState"),
+    modelStateText: $("#modelStateText"),
+    cmdMenu: $("#cmdMenu"),
 };
 
 const state = {
@@ -38,7 +51,22 @@ const state = {
     streamBody: null,
     streamText: "",
     chart: null,
+    menuItems: [],
+    menuIndex: -1,
 };
+
+const COMMANDS = [
+    { name: "/help", key: "cmd_help" },
+    { name: "/models", key: "cmd_models" },
+    { name: "/model", key: "cmd_model" },
+    { name: "/status", key: "cmd_status" },
+    { name: "/tools", key: "cmd_tools" },
+    { name: "/workspace", key: "cmd_workspace" },
+    { name: "/clear", key: "cmd_clear" },
+    { name: "/stats", key: "cmd_stats" },
+    { name: "/lang", key: "cmd_lang" },
+    { name: "/export", key: "cmd_export" },
+];
 
 const fa = (value) => num(value);
 const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" });
@@ -178,14 +206,15 @@ function setActiveHeader(title, hasConversation) {
 }
 
 function createMessageNode(message, { streaming = false } = {}) {
+    const isUser = message.role === "user";
     const article = document.createElement("article");
-    article.className = `msg msg-${message.role}`;
+    article.className = `msg msg-${isUser ? "user" : "assistant"} msg-${message.role}`;
     if (streaming) article.classList.add("is-streaming");
 
     const head = document.createElement("div");
     head.className = "msg-head";
 
-    if (message.role === "assistant") {
+    if (!isUser) {
         const mark = document.createElement("span");
         mark.className = "msg-mark";
         mark.innerHTML = `<img src="/static/images/icon-wb.jpg" alt="" width="22" height="22">`;
@@ -194,7 +223,7 @@ function createMessageNode(message, { streaming = false } = {}) {
 
     const who = document.createElement("span");
     who.className = "msg-who";
-    who.textContent = message.role === "user" ? tr("you") : tr("assistant_name");
+    who.textContent = isUser ? tr("you") : tr("assistant_name");
     head.append(who);
 
     const time = document.createElement("time");
@@ -203,7 +232,7 @@ function createMessageNode(message, { streaming = false } = {}) {
     time.textContent = clockTime(message.created_at);
     head.append(time);
 
-    if (message.role === "assistant" && !streaming) {
+    if (!isUser && !streaming) {
         const copyBtn = document.createElement("button");
         copyBtn.type = "button";
         copyBtn.className = "msg-copy";
@@ -380,10 +409,151 @@ function sendMessage() {
     const content = el.input.value.trim();
     if (!content || state.streaming) return;
     el.input.value = "";
+    hideCommandMenu();
     autoGrow();
     updateSendState();
     el.emptyState.hidden = true;
     socket.emit("send_message", { conversation_id: state.activeId, content });
+}
+
+function commandMatches() {
+    const value = el.input.value;
+    if (!value.startsWith("/") || value.includes(" ") || value.includes("\n")) return [];
+    const prefix = value.toLowerCase();
+    return COMMANDS.filter((cmd) => cmd.name.startsWith(prefix));
+}
+
+function hideCommandMenu() {
+    el.cmdMenu.hidden = true;
+    el.cmdMenu.innerHTML = "";
+    state.menuItems = [];
+    state.menuIndex = -1;
+}
+
+function highlightCommand(index) {
+    state.menuIndex = index;
+    [...el.cmdMenu.children].forEach((node, i) => {
+        node.classList.toggle("is-active", i === index);
+    });
+}
+
+function chooseCommand(index) {
+    const cmd = state.menuItems[index];
+    if (!cmd) return;
+    el.input.value = `${cmd.name} `;
+    hideCommandMenu();
+    autoGrow();
+    updateSendState();
+    el.input.focus();
+}
+
+function updateCommandMenu() {
+    const matches = state.streaming ? [] : commandMatches();
+    if (!matches.length) {
+        hideCommandMenu();
+        return;
+    }
+    el.cmdMenu.innerHTML = "";
+    state.menuItems = matches;
+    state.menuIndex = -1;
+    matches.forEach((cmd, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "cmd-item";
+        button.setAttribute("role", "option");
+        const name = document.createElement("span");
+        name.className = "cmd-name";
+        name.textContent = cmd.name;
+        const desc = document.createElement("span");
+        desc.className = "cmd-desc";
+        desc.textContent = tr(cmd.key).replace(`${cmd.name} — `, "");
+        button.append(name, desc);
+        button.addEventListener("mousedown", (event) => {
+            event.preventDefault();
+            chooseCommand(index);
+        });
+        el.cmdMenu.append(button);
+    });
+    el.cmdMenu.hidden = false;
+}
+
+function shortArguments(raw) {
+    let text = raw || "";
+    try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+            if (typeof parsed.command === "string") text = parsed.command;
+            else if (typeof parsed.path === "string") text = parsed.path;
+            else if (typeof parsed.url === "string") text = parsed.url;
+            else if (typeof parsed.pattern === "string") text = parsed.pattern;
+            else text = JSON.stringify(parsed);
+        }
+    } catch {
+        text = raw || "";
+    }
+    text = text.replace(/\s+/g, " ").trim();
+    return text.length > 70 ? `${text.slice(0, 70)}…` : text;
+}
+
+function toolIcon(name) {
+    const icons = {
+        run_command: "bi-terminal",
+        read_file: "bi-file-earmark-text",
+        write_file: "bi-file-earmark-plus",
+        edit_file: "bi-pencil-square",
+        list_directory: "bi-folder2-open",
+        search_files: "bi-search",
+        fetch_url: "bi-globe",
+    };
+    return icons[name] || "bi-gear";
+}
+
+function handleToolStart({ conversation_id, id, name, arguments: rawArgs }) {
+    if (conversation_id !== state.activeId) return;
+    const article = el.thread.querySelector(".is-streaming");
+    if (!article) return;
+    let log = article.querySelector(".tool-log");
+    if (!log) {
+        log = document.createElement("div");
+        log.className = "tool-log";
+        article.insertBefore(log, article.querySelector(".msg-body"));
+    }
+    const card = document.createElement("details");
+    card.className = "tool-call";
+    card.dataset.id = id;
+    const summary = document.createElement("summary");
+    const icon = document.createElement("i");
+    icon.className = `bi ${toolIcon(name)}`;
+    icon.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.className = "tool-name";
+    label.textContent = name;
+    const args = document.createElement("code");
+    args.className = "tool-args";
+    args.textContent = shortArguments(rawArgs);
+    const status = document.createElement("span");
+    status.className = "tool-status";
+    status.textContent = tr("tool_running");
+    summary.append(icon, label, args, status);
+    const pre = document.createElement("pre");
+    pre.className = "tool-result";
+    pre.textContent = rawArgs || "";
+    card.append(summary, pre);
+    log.append(card);
+    scrollToBottom();
+}
+
+function handleToolEnd({ conversation_id, id, ok, content }) {
+    if (conversation_id !== state.activeId) return;
+    const card = el.thread.querySelector(`.tool-call[data-id="${CSS.escape(id)}"]`);
+    if (!card) return;
+    card.classList.add(ok ? "is-ok" : "is-error");
+    const status = card.querySelector(".tool-status");
+    if (status) status.textContent = ok ? tr("tool_done") : tr("tool_failed");
+    const pre = card.querySelector(".tool-result");
+    if (pre) pre.textContent = content || "";
+    if (!ok) card.open = true;
+    scrollToBottom();
 }
 
 function handleStreamStart({ conversation_id }) {
@@ -415,7 +585,11 @@ function handleStreamEnd({ conversation_id, message }) {
     state.streamBody = null;
     const streaming = el.thread.querySelector(".is-streaming");
     if (streaming) {
+        const toolLog = streaming.querySelector(".tool-log");
         const { article } = createMessageNode(message);
+        if (toolLog && toolLog.childElementCount) {
+            article.querySelector(".msg-body").before(toolLog);
+        }
         streaming.replaceWith(article);
     }
     updateSendState();
@@ -436,11 +610,28 @@ async function refreshConversationMeta(conversationId) {
     }
 }
 
-async function openStats() {
-    el.statsDrawer.classList.add("is-open");
-    el.statsDrawer.setAttribute("aria-hidden", "false");
+function showDrawer(drawer, focusTarget) {
+    for (const item of [el.statsDrawer, el.settingsDrawer]) {
+        if (item === drawer) continue;
+        item.classList.remove("is-open");
+        item.setAttribute("aria-hidden", "true");
+    }
+    drawer.classList.add("is-open");
+    drawer.setAttribute("aria-hidden", "false");
     el.drawerScrim.hidden = false;
-    el.statsClose.focus();
+    if (focusTarget) focusTarget.focus();
+}
+
+function closeDrawers() {
+    for (const item of [el.statsDrawer, el.settingsDrawer]) {
+        item.classList.remove("is-open");
+        item.setAttribute("aria-hidden", "true");
+    }
+    el.drawerScrim.hidden = true;
+}
+
+async function openStats() {
+    showDrawer(el.statsDrawer, el.statsClose);
     try {
         const data = await api("/api/stats");
         el.statConversations.textContent = fa(data.conversations);
@@ -453,10 +644,88 @@ async function openStats() {
 }
 
 function closeStats() {
-    el.statsDrawer.classList.remove("is-open");
-    el.statsDrawer.setAttribute("aria-hidden", "true");
-    el.drawerScrim.hidden = true;
+    closeDrawers();
     el.statsBtn.focus();
+}
+
+async function openSettings() {
+    showDrawer(el.settingsDrawer, el.settingsClose);
+    try {
+        const data = await api("/api/settings");
+        el.baseUrl.value = data.base_url || "";
+        el.apiKey.value = data.api_key || "";
+        el.modelName.value = data.model || "";
+        el.workspacePath.value = data.workspace || "";
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+function closeSettings() {
+    closeDrawers();
+    el.settingsBtn.focus();
+}
+
+function updateModelState(name) {
+    const connected = Boolean(name);
+    el.modelState.classList.toggle("is-live", connected);
+    el.modelStateText.textContent = connected
+        ? tr("model_connected", { name })
+        : tr("model_waiting");
+}
+
+async function saveSettings(event) {
+    event.preventDefault();
+    try {
+        const saved = await api("/api/settings", {
+            method: "PUT",
+            body: JSON.stringify({
+                base_url: el.baseUrl.value.trim(),
+                api_key: el.apiKey.value.trim(),
+                model: el.modelName.value.trim(),
+                workspace: el.workspacePath.value.trim(),
+            }),
+        });
+        el.baseUrl.value = saved.base_url || "";
+        el.apiKey.value = saved.api_key || "";
+        el.modelName.value = saved.model || "";
+        el.workspacePath.value = saved.workspace || "";
+        updateModelState(saved.base_url && saved.model ? saved.model : "");
+        toast(tr("settings_saved"), "success");
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+async function loadModels() {
+    const baseUrl = el.baseUrl.value.trim();
+    if (!baseUrl) {
+        toast(tr("models_need_url"), "warning");
+        return;
+    }
+    el.loadModelsBtn.disabled = true;
+    try {
+        const data = await api("/api/models", {
+            method: "POST",
+            body: JSON.stringify({ base_url: baseUrl, api_key: el.apiKey.value.trim() }),
+        });
+        el.modelOptions.innerHTML = "";
+        for (const name of data.models) {
+            const option = document.createElement("option");
+            option.value = name;
+            el.modelOptions.append(option);
+        }
+        if (data.models.length) {
+            toast(tr("models_loaded", { count: fa(data.models.length) }), "success");
+            if (!el.modelName.value.trim()) el.modelName.value = data.models[0];
+        } else {
+            toast(tr("models_empty"), "warning");
+        }
+    } catch (err) {
+        toast(err.message, "error");
+    } finally {
+        el.loadModelsBtn.disabled = false;
+    }
 }
 
 function renderChart(days) {
@@ -569,6 +838,8 @@ function connectSocket() {
     socket.on("stream_start", handleStreamStart);
     socket.on("stream_chunk", handleStreamChunk);
     socket.on("stream_end", handleStreamEnd);
+    socket.on("tool_start", handleToolStart);
+    socket.on("tool_end", handleToolEnd);
 
     socket.on("error_message", ({ message }) => {
         const typing = el.thread.querySelector(".is-typing");
@@ -588,14 +859,42 @@ function bindEvents() {
     el.input.addEventListener("input", () => {
         autoGrow();
         updateSendState();
+        updateCommandMenu();
     });
 
     el.input.addEventListener("keydown", (e) => {
+        if (!el.cmdMenu.hidden) {
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                highlightCommand((state.menuIndex + 1) % state.menuItems.length);
+                return;
+            }
+            if (e.key === "ArrowUp") {
+                e.preventDefault();
+                const next = state.menuIndex <= 0 ? state.menuItems.length - 1 : state.menuIndex - 1;
+                highlightCommand(next);
+                return;
+            }
+            if (e.key === "Tab" || (e.key === "Enter" && state.menuIndex >= 0)) {
+                e.preventDefault();
+                chooseCommand(state.menuIndex >= 0 ? state.menuIndex : 0);
+                return;
+            }
+            if (e.key === "Escape") {
+                hideCommandMenu();
+                return;
+            }
+        }
         if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
             e.preventDefault();
             sendMessage();
         }
     });
+
+    el.settingsBtn.addEventListener("click", openSettings);
+    el.settingsClose.addEventListener("click", closeSettings);
+    el.settingsForm.addEventListener("submit", saveSettings);
+    el.loadModelsBtn.addEventListener("click", loadModels);
 
     el.newChatBtn.addEventListener("click", startNewConversation);
     el.renameBtn.addEventListener("click", startRename);
@@ -609,13 +908,13 @@ function bindEvents() {
 
     el.statsBtn.addEventListener("click", openStats);
     el.statsClose.addEventListener("click", closeStats);
-    el.drawerScrim.addEventListener("click", closeStats);
+    el.drawerScrim.addEventListener("click", closeDrawers);
 
     document.addEventListener("keydown", (e) => {
         const tag = (e.target.tagName || "").toLowerCase();
         const typing = tag === "input" || tag === "textarea" || e.target.isContentEditable;
         if (e.key === "Escape") {
-            if (el.statsDrawer.classList.contains("is-open")) closeStats();
+            if (el.statsDrawer.classList.contains("is-open") || el.settingsDrawer.classList.contains("is-open")) closeDrawers();
             else if (el.sidebar.classList.contains("is-open")) setSidebar(false);
         }
         if ((e.key === "n" || e.key === "N") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {

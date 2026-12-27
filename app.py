@@ -3,6 +3,7 @@ import os
 import re
 from datetime import datetime, timedelta, timezone
 from functools import wraps
+from pathlib import Path
 
 from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
 from flask_socketio import SocketIO, emit, join_room, leave_room
@@ -10,7 +11,11 @@ from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import config
-from i18n import TRANSLATIONS, get_lang, t
+from agent import run_agent
+from commands import parse_command, run_command
+from i18n import TRANSLATIONS, get_lang, t, translate
+from llm import ModelClient, ModelError, normalize_base_url
+from tools import TOOL_SPECS, ToolError
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(BASE_DIR, "instance"), exist_ok=True)
@@ -44,6 +49,20 @@ class User(db.Model):
     @property
     def full_name(self):
         return f"{self.first_name} {self.last_name}"
+
+
+class UserSettings(db.Model):
+    __tablename__ = "user_settings"
+
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    base_url = db.Column(db.String(500), nullable=False, default="")
+    api_key = db.Column(db.String(500), nullable=False, default="")
+    model = db.Column(db.String(200), nullable=False, default="")
+    workspace = db.Column(db.String(1000), nullable=False, default="")
+    language = db.Column(db.String(8), nullable=False, default="")
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 
 
 class Conversation(db.Model):
@@ -116,10 +135,38 @@ def safe_next_path(target):
     return target
 
 
-def model_status():
+def load_settings(user_id):
+    row = db.session.get(UserSettings, user_id)
+    workspace = (row.workspace if row else "") or config.DEFAULT_WORKSPACE
+    workspace = os.path.abspath(os.path.expanduser(workspace))
+    if not os.path.isdir(workspace):
+        workspace = BASE_DIR
     return {
-        "connected": config.MODEL_DIR.is_dir(),
-        "name": config.MODEL_NAME or "",
+        "base_url": (row.base_url if row else "") or config.DEFAULT_BASE_URL,
+        "api_key": (row.api_key if row else "") or config.DEFAULT_API_KEY,
+        "model": (row.model if row else "") or config.DEFAULT_MODEL,
+        "workspace": workspace,
+    }
+
+
+def save_settings(user_id, values):
+    row = db.session.get(UserSettings, user_id)
+    if row is None:
+        row = UserSettings(user_id=user_id)
+        db.session.add(row)
+    for field in ("base_url", "api_key", "model", "workspace"):
+        if field in values:
+            setattr(row, field, values[field])
+    row.updated_at = utcnow()
+    db.session.commit()
+    return load_settings(user_id)
+
+
+def model_status(user_id):
+    settings = load_settings(user_id)
+    return {
+        "connected": bool(settings["base_url"] and settings["model"]),
+        "name": settings["model"] or "",
     }
 
 
@@ -145,9 +192,13 @@ def api_login_required(view):
 
 @app.before_request
 def load_context():
-    g.lang = get_lang()
     uid = session.get("user_id")
     g.user = db.session.get(User, uid) if uid else None
+    if g.user is not None and "lang" not in session and "toz_lang" not in request.cookies:
+        row = db.session.get(UserSettings, g.user.id)
+        if row is not None and row.language in TRANSLATIONS:
+            session["lang"] = row.language
+    g.lang = get_lang()
 
 
 @app.context_processor
@@ -259,10 +310,62 @@ def logout():
 def index():
     return render_template(
         "index.html",
-        model=model_status(),
+        model=model_status(g.user.id),
         user=g.user,
         js_i18n=TRANSLATIONS[g.lang],
     )
+
+
+@app.get("/api/settings")
+@api_login_required
+def get_settings():
+    return jsonify(load_settings(g.user.id))
+
+
+@app.put("/api/settings")
+@api_login_required
+def update_settings():
+    payload = request.get_json(silent=True) or {}
+    current = load_settings(g.user.id)
+    base_url = normalize_base_url(payload.get("base_url", current["base_url"]))
+    api_key = str(payload.get("api_key", current["api_key"]) or "").strip()
+    model = str(payload.get("model", current["model"]) or "").strip()[:200]
+    raw_workspace = str(payload.get("workspace", current["workspace"]) or "").strip()
+    if base_url and not base_url.startswith(("http://", "https://")):
+        return jsonify({"error": t("url_invalid")}), 400
+    workspace = os.path.abspath(os.path.expanduser(raw_workspace)) if raw_workspace else BASE_DIR
+    if not os.path.isdir(workspace):
+        return jsonify({"error": t("workspace_invalid")}), 400
+    saved = save_settings(
+        g.user.id,
+        {
+            "base_url": base_url,
+            "api_key": api_key,
+            "model": model,
+            "workspace": workspace,
+        },
+    )
+    return jsonify(saved)
+
+
+@app.post("/api/models")
+@api_login_required
+def list_models():
+    payload = request.get_json(silent=True) or {}
+    current = load_settings(g.user.id)
+    base_url = normalize_base_url(payload.get("base_url") or current["base_url"])
+    api_key = payload.get("api_key")
+    if api_key is None or api_key == "":
+        api_key = current["api_key"]
+    if not base_url:
+        return jsonify({"error": t("models_need_url")}), 400
+    if not base_url.startswith(("http://", "https://")):
+        return jsonify({"error": t("url_invalid")}), 400
+    try:
+        models = ModelClient(base_url, api_key, "").list_models()
+    except ModelError as exc:
+        return jsonify({"error": str(exc)}), 502
+    return jsonify({"models": models})
 
 
 @app.get("/api/conversations")
@@ -331,15 +434,13 @@ def delete_conversation(conversation_id):
     return jsonify({"deleted": conversation_id})
 
 
-@app.get("/api/stats")
-@api_login_required
-def stats():
+def user_stats(user_id):
     today = utcnow().date()
     days = [today - timedelta(days=offset) for offset in range(6, -1, -1)]
     start = datetime.combine(days[0], datetime.min.time(), tzinfo=timezone.utc)
     messages = (
         Message.query.join(Conversation)
-        .filter(Conversation.user_id == g.user.id, Message.created_at >= start)
+        .filter(Conversation.user_id == user_id, Message.created_at >= start)
         .all()
     )
     buckets = {day.isoformat(): 0 for day in days}
@@ -352,21 +453,25 @@ def stats():
             buckets[key] += 1
     assistant_count = (
         Message.query.join(Conversation)
-        .filter(Conversation.user_id == g.user.id, Message.role == "assistant")
+        .filter(Conversation.user_id == user_id, Message.role == "assistant")
         .count()
     )
-    return jsonify(
-        {
-            "conversations": Conversation.query.filter_by(user_id=g.user.id).count(),
-            "messages": Message.query.join(Conversation)
-            .filter(Conversation.user_id == g.user.id)
-            .count(),
-            "assistant_messages": assistant_count,
-            "days": [
-                {"date": day.isoformat(), "count": buckets[day.isoformat()]} for day in days
-            ],
-        }
-    )
+    return {
+        "conversations": Conversation.query.filter_by(user_id=user_id).count(),
+        "messages": Message.query.join(Conversation)
+        .filter(Conversation.user_id == user_id)
+        .count(),
+        "assistant_messages": assistant_count,
+        "days": [
+            {"date": day.isoformat(), "count": buckets[day.isoformat()]} for day in days
+        ],
+    }
+
+
+@app.get("/api/stats")
+@api_login_required
+def stats():
+    return jsonify(user_stats(g.user.id))
 
 
 def generate_title(text, fallback):
@@ -376,43 +481,206 @@ def generate_title(text, fallback):
     return clean[:42].rstrip() + "…"
 
 
-# ⬇⬇ نقطهٔ اتصال مدل — نفرِ سازندهٔ مدل این تابع را با مدل خودش پر می‌کند
-# history فهرست پیام‌های گفتگو به ترتیب قدیم به جدید است ({role, content})؛ آخرین عضو پیام تازهٔ کاربر است.
-# emit_delta(piece) هر تکهٔ پاسخ را زنده به کاربر نشان می‌دهد؛ در پایان متن کامل پاسخ را برگردان.
-def generate_reply(history, lang, emit_delta):
-    text = TRANSLATIONS.get(lang, TRANSLATIONS["en"])["stub_reply"]
-    for index, word in enumerate(text.split(" ")):
-        emit_delta(word if index == 0 else " " + word)
-        socketio.sleep(0.04)
-    return text
-# ⬆⬆ پایان نقطهٔ اتصال مدل
+def build_history(rows):
+    history = []
+    for index, message in enumerate(rows):
+        if message.role == "command":
+            continue
+        if message.role == "user" and parse_command(message.content) is not None:
+            following = rows[index + 1] if index + 1 < len(rows) else None
+            if following is not None and following.role == "command":
+                continue
+        if message.role not in ("user", "assistant"):
+            continue
+        history.append({"role": message.role, "content": message.content})
+    return history
 
 
-def stream_reply(conversation_id, history, lang="en"):
-    room = f"conv-{conversation_id}"
-    socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
-
-    def emit_delta(piece):
+def emit_stream(room, conversation_id, event):
+    kind = event.get("type")
+    if kind == "text":
         socketio.emit(
             "stream_chunk",
-            {"conversation_id": conversation_id, "delta": piece},
+            {"conversation_id": conversation_id, "delta": event["delta"]},
+            to=room,
+        )
+    elif kind == "tool_start":
+        socketio.emit(
+            "tool_start",
+            {
+                "conversation_id": conversation_id,
+                "id": event["id"],
+                "name": event["name"],
+                "arguments": event["arguments"],
+            },
+            to=room,
+        )
+    elif kind == "tool_end":
+        socketio.emit(
+            "tool_end",
+            {
+                "conversation_id": conversation_id,
+                "id": event["id"],
+                "name": event["name"],
+                "ok": event["ok"],
+                "content": event["content"],
+            },
             to=room,
         )
 
-    try:
-        full = generate_reply(history, lang, emit_delta)
-    except Exception:
-        full = ""
-    if not isinstance(full, str) or not full.strip():
-        full = TRANSLATIONS.get(lang, TRANSLATIONS["en"])["model_error"]
-        emit_delta(full)
+
+def store_reply(conversation_id, role, content):
+    with app.app_context():
+        message = Message(conversation_id=conversation_id, role=role, content=content)
+        db.session.add(message)
+        conversation = db.session.get(Conversation, conversation_id)
+        if conversation is not None:
+            conversation.updated_at = utcnow()
+        db.session.commit()
+        return message.to_dict()
+
+
+def stream_reply(conversation_id, history, lang, user_id):
+    room = f"conv-{conversation_id}"
+    socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
+    pieces = []
+
+    def emit_event(event):
+        if event.get("type") == "text":
+            pieces.append(event["delta"])
+        emit_stream(room, conversation_id, event)
 
     with app.app_context():
-        message = Message(conversation_id=conversation_id, role="assistant", content=full)
-        db.session.add(message)
-        db.session.commit()
-        payload = message.to_dict()
+        settings = load_settings(user_id)
 
+    try:
+        if not settings["base_url"] or not settings["model"]:
+            emit_event({"type": "text", "delta": translate(lang, "model_not_configured")})
+        else:
+            run_agent(settings, history, lang, emit_event)
+    except ModelError as exc:
+        separator = "\n\n" if pieces else ""
+        emit_event(
+            {
+                "type": "text",
+                "delta": separator + translate(lang, "model_error_detail", error=str(exc)),
+            }
+        )
+    except Exception:
+        separator = "\n\n" if pieces else ""
+        emit_event({"type": "text", "delta": separator + translate(lang, "model_error")})
+
+    full = "".join(pieces)
+    if not full.strip():
+        full = translate(lang, "model_error")
+        emit_event({"type": "text", "delta": full})
+
+    payload = store_reply(conversation_id, "assistant", full)
+    socketio.emit(
+        "stream_end",
+        {"conversation_id": conversation_id, "message": payload},
+        to=room,
+    )
+
+
+def build_command_context(user, conversation_id, keep_message_id, lang, settings):
+    lang_box = {"value": lang}
+    settings_box = {"value": settings}
+
+    def tr(key, **params):
+        return translate(lang_box["value"], key, **params)
+
+    def set_lang(code):
+        lang_box["value"] = code
+        row = db.session.get(UserSettings, user.id)
+        if row is None:
+            row = UserSettings(user_id=user.id)
+            db.session.add(row)
+        row.language = code
+        row.updated_at = utcnow()
+        db.session.commit()
+
+    def save(updates):
+        settings_box["value"] = save_settings(user.id, updates)
+        return settings_box["value"]
+
+    def set_workspace(path):
+        workspace = os.path.abspath(os.path.expanduser(path))
+        if not os.path.isdir(workspace):
+            raise ToolError(tr("workspace_invalid"))
+        return save({"workspace": workspace})
+
+    def message_count():
+        return Message.query.filter(
+            Message.conversation_id == conversation_id,
+            Message.role != "command",
+            Message.id != keep_message_id,
+        ).count()
+
+    def clear_messages():
+        deleted = Message.query.filter(
+            Message.conversation_id == conversation_id,
+            Message.id != keep_message_id,
+        ).delete(synchronize_session=False)
+        db.session.commit()
+        return deleted
+
+    def export():
+        conv = db.session.get(Conversation, conversation_id)
+        if conv is None:
+            return ""
+        lines = [f"# {conv.title}", ""]
+        has_content = False
+        for message in conv.messages:
+            if message.role == "command":
+                continue
+            who = "You" if message.role == "user" else settings_box["value"]["model"] or "Toz"
+            lines.append(f"## {who}")
+            lines.append(message.content)
+            lines.append("")
+            has_content = True
+        if not has_content:
+            return ""
+        filename = f"toz-{conv.id}-{utcnow():%Y%m%d-%H%M%S}.md"
+        target = Path(settings_box["value"]["workspace"]) / filename
+        target.write_text("\n".join(lines), encoding="utf-8")
+        return str(target)
+
+    return {
+        "t": tr,
+        "settings": settings_box["value"],
+        "save": save,
+        "set_workspace": set_workspace,
+        "message_count": message_count,
+        "clear_messages": clear_messages,
+        "stats": lambda: user_stats(user.id),
+        "set_lang": set_lang,
+        "current_lang": lambda: lang_box["value"],
+        "export": export,
+    }
+
+
+def stream_command(conversation_id, name, arg, lang, user_id, keep_message_id):
+    room = f"conv-{conversation_id}"
+    socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
+    with app.app_context():
+        user = db.session.get(User, user_id)
+        settings = load_settings(user_id)
+        context = build_command_context(user, conversation_id, keep_message_id, lang, settings)
+        try:
+            text = run_command(name, arg, context)
+        except (ModelError, ToolError) as exc:
+            text = translate(context["current_lang"](), "command_failed", error=str(exc))
+        except Exception as exc:
+            text = translate(context["current_lang"](), "command_failed", error=str(exc))
+        if text is None:
+            text = translate(lang, "command_failed", error=name)
+    socketio.emit(
+        "stream_chunk",
+        {"conversation_id": conversation_id, "delta": text},
+        to=room,
+    )
+    payload = store_reply(conversation_id, "command", text)
     socketio.emit(
         "stream_end",
         {"conversation_id": conversation_id, "message": payload},
@@ -422,9 +690,11 @@ def stream_reply(conversation_id, history, lang="en"):
 
 @socketio.on("connect")
 def handle_connect():
-    if not session.get("user_id"):
+    uid = session.get("user_id")
+    if not uid:
         return False
-    emit("server_ready", {"model": model_status()})
+    with app.app_context():
+        emit("server_ready", {"model": model_status(uid)})
 
 
 @socketio.on("join")
@@ -463,6 +733,7 @@ def handle_send_message(data):
         return
 
     lang = get_lang()
+    command = parse_command(content)
     try:
         conversation_id = int(data.get("conversation_id"))
     except (TypeError, ValueError):
@@ -489,7 +760,7 @@ def handle_send_message(data):
 
         conversation_payload = conv.to_dict(with_count=True)
         user_payload = user_message.to_dict()
-        history = [{"role": m.role, "content": m.content} for m in conv.messages]
+        history = build_history(conv.messages)
         conv_id = conv.id
 
     join_room(f"conv-{conv_id}")
@@ -502,7 +773,12 @@ def handle_send_message(data):
         },
         to=f"conv-{conv_id}",
     )
-    socketio.start_background_task(stream_reply, conv_id, history, lang)
+    if command is not None:
+        socketio.start_background_task(
+            stream_command, conv_id, command[0], command[1], lang, uid, user_payload["id"]
+        )
+    else:
+        socketio.start_background_task(stream_reply, conv_id, history, lang, uid)
 
 
 with app.app_context():
@@ -510,4 +786,10 @@ with app.app_context():
 
 
 if __name__ == "__main__":
-    socketio.run(app, host="127.0.0.1", port=5000, debug=False, allow_unsafe_werkzeug=True)
+    socketio.run(
+        app,
+        host=config.HOST,
+        port=config.PORT,
+        debug=False,
+        allow_unsafe_werkzeug=True,
+    )
