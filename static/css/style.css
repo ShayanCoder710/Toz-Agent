@@ -1850,6 +1850,116 @@ html[dir="ltr"] .sidebar.is-open {
     color: var(--text);
 }
 
+.ask-card {
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.ask-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: var(--text);
+    font-weight: 700;
+    font-size: 12.5px;
+}
+
+.ask-title i {
+    color: var(--amber);
+    font-size: 14px;
+}
+
+.ask-text {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.8;
+}
+
+.ask-code {
+    display: block;
+    padding: 7px 9px;
+    background: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 150px;
+    overflow: auto;
+    text-align: start;
+}
+
+.ask-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.ask-btn {
+    padding: 5px 11px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+.ask-btn:hover {
+    border-color: var(--text);
+}
+
+.ask-btn.is-ok {
+    background: var(--text);
+    color: var(--ink);
+    border-color: var(--text);
+    font-weight: 700;
+}
+
+.ask-btn.is-no:hover {
+    border-color: var(--muted);
+}
+
+.ask-note {
+    color: var(--sage);
+    font-size: 12px;
+}
+
+.ask-card.is-denied .ask-note {
+    color: var(--muted);
+}
+
+.ask-input-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.ask-input {
+    flex: 1 1 180px;
+    min-width: 0;
+    padding: 6px 9px;
+    background: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: 12.5px;
+    color: var(--text);
+}
+
+.ask-input:focus {
+    outline: none;
+    border-color: var(--line-strong);
+}
+
 @media (max-width: 600px) {
     .folder-chip {
         max-width: 120px;

@@ -1,13 +1,17 @@
 import json
 
 import config
+import memory
 from llm import ModelClient, ModelError
-from tools import TOOL_SPECS, execute_tool, truncate, workspace_root
+from tools import TOOL_SPECS, dangerous_reason, execute_tool, truncate, workspace_root
 
 SYSTEM_PROMPT = """You are Toz, an AI coding agent on the user's Linux laptop. You work inside one project folder and use tools to inspect files, change code, run commands and look at images.
 
 Project folder: {workspace}
 OS: Linux. Shell: bash.
+
+Memory (persistent notes, edit them with the memory tool):
+{memory}
 
 How to work:
 - Inspect before you change. Search or list files, then read only the lines you need. Never guess file contents or command output.
@@ -18,8 +22,17 @@ How to work:
 - Do not run destructive commands (rm -rf, git reset --hard, git push --force) unless the user clearly asks.
 - All paths are relative to the project folder.
 
-Images:
+Images and media:
 - Use view_image to look at an image file when it helps (screenshots, diagrams, photos, UI bugs).
+- To generate media, use generate_image, generate_speech or generate_video. Tell the user the saved file path.
+- Use browser for pages that need JavaScript. Use fetch_url for simple pages.
+
+Memory, skills and planning:
+- When you learn a stable fact about the user or this project, save it with the memory tool. Keep entries short. Do not store secrets.
+- Read the skill guide with the skill tool when a task matches one of its skills.
+- Use the todo tool for multi-step tasks. Keep the list short and mark steps done as you go.
+- Use the clarify tool when a missing answer blocks the work.
+- A dangerous command needs the user's approval. If the user denies it, stop and ask what to do instead.
 
 Answer style:
 - Be concise. No filler, no repeating the question, no pasting file contents again.
@@ -86,18 +99,22 @@ def message_chars(messages):
     return total
 
 
-def run_agent(settings, history, lang, emit, usage=None):
+def run_agent(settings, history, lang, emit, usage=None, hooks=None):
     if usage is None:
         usage = {}
     usage.setdefault("prompt_tokens", 0)
     usage.setdefault("completion_tokens", 0)
+    hooks = hooks or {}
     root = workspace_root(settings["workspace"])
     client = ModelClient(settings["base_url"], settings["api_key"], settings["model"])
+    session = {"hooks": hooks, "settings": settings}
     messages = [
         {
             "role": "system",
             "content": SYSTEM_PROMPT.format(
-                workspace=str(root), lang_name=language_name(lang)
+                workspace=str(root),
+                lang_name=language_name(lang),
+                memory=memory.snapshot() or "(empty)",
             ),
         }
     ]
@@ -167,10 +184,33 @@ def run_agent(settings, history, lang, emit, usage=None):
                 }
             )
             arguments = parse_arguments(raw_arguments)
-            if arguments is None:
+            approved = True
+            reason = None
+            if arguments is not None and name == "run_command":
+                reason = dangerous_reason(arguments.get("command"))
+            if reason:
+                approve = hooks.get("approve")
+                approved = bool(
+                    approve(
+                        {
+                            "id": call["id"],
+                            "name": name,
+                            "arguments": raw_arguments,
+                            "reason": reason,
+                        }
+                    )
+                ) if approve is not None else False
+            if not approved:
+                ok = False
+                output = (
+                    f"error: the user did not approve this command ({reason}). "
+                    "Stop and ask the user how to continue."
+                )
+                attachments = []
+            elif arguments is None:
                 ok, output, attachments = False, "error: arguments are not valid JSON object", []
             else:
-                ok, output, attachments = execute_tool(root, name, arguments)
+                ok, output, attachments = execute_tool(root, name, arguments, session)
             emit(
                 {
                     "type": "tool_end",

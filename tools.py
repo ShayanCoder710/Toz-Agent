@@ -1,14 +1,18 @@
 import base64
 import fnmatch
+import json
 import os
 import re
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
 import config
+import media
+import memory
 
 
 class ToolError(Exception):
@@ -180,7 +184,186 @@ TOOL_SPECS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "todo",
+            "description": "Plan and track multi-step work. Use action set with the full list to replace it, or list to read it. Keep it short.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["set", "list"], "description": "set replaces the list, list reads it."},
+                    "todos": {
+                        "type": "array",
+                        "description": "Full task list for action set.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "text": {"type": "string", "description": "Task text."},
+                                "status": {"type": "string", "enum": ["pending", "in_progress", "done"]},
+                            },
+                            "required": ["text"],
+                        },
+                    },
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "clarify",
+            "description": "Ask the user a question when a missing answer blocks the work. Waits for the user's reply.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string", "description": "Short, clear question."},
+                    "options": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional answer choices.",
+                    },
+                },
+                "required": ["question"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "memory",
+            "description": "Save or edit persistent notes. target memory is for project and environment facts; target user is for user preferences. Actions: add, patch, remove.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "enum": ["memory", "user"]},
+                    "action": {"type": "string", "enum": ["add", "patch", "remove"]},
+                    "content": {"type": "string", "description": "New text for add or patch."},
+                    "old_text": {"type": "string", "description": "Existing text for patch or remove."},
+                },
+                "required": ["target", "action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "skill",
+            "description": "Read the agent skill guide. Call without name for the whole file, or with a skill name such as code-change or debug.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Skill section name."},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "browser",
+            "description": "Open a web page in a real headless browser (Chromium), run simple steps (click, fill, press, wait, goto, text), read the visible text and optionally save a screenshot.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "url": {"type": "string", "description": "Page URL to open."},
+                    "steps": {
+                        "type": "array",
+                        "description": "Actions after the page loads, in order.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "action": {"type": "string", "enum": ["goto", "click", "fill", "press", "wait", "text"]},
+                                "selector": {"type": "string", "description": "CSS selector."},
+                                "value": {"type": "string", "description": "Value, URL, key or milliseconds."},
+                            },
+                            "required": ["action"],
+                        },
+                    },
+                    "screenshot": {"type": "boolean", "description": "Save a screenshot of the final page."},
+                    "path": {"type": "string", "description": "Screenshot path. Defaults to generated/browser-<time>.png."},
+                    "timeout": {"type": "integer", "description": "Timeout in seconds (max 180)."},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_image",
+            "description": "Generate an image from a text prompt with the configured image model. Saves a PNG in the project folder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string", "description": "What to draw."},
+                    "path": {"type": "string", "description": "Output file path. Defaults to generated/image-<time>.png."},
+                    "size": {"type": "string", "description": "Image size such as 1024x1024."},
+                    "model": {"type": "string", "description": "Image model name. Optional."},
+                },
+                "required": ["prompt"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_speech",
+            "description": "Turn text into a spoken MP3 file with the configured speech model.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "Text to speak."},
+                    "path": {"type": "string", "description": "Output file path. Defaults to generated/speech-<time>.mp3."},
+                    "voice": {"type": "string", "description": "Voice name such as alloy or nova."},
+                    "model": {"type": "string", "description": "Speech model name. Optional."},
+                },
+                "required": ["text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "generate_video",
+            "description": "Generate a short video from a text prompt with the configured video model. Waits for the result and saves an MP4 in the project folder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string", "description": "What happens in the video."},
+                    "path": {"type": "string", "description": "Output file path. Defaults to generated/video-<time>.mp4."},
+                    "seconds": {"type": "integer", "description": "Video length in seconds (default 4)."},
+                    "size": {"type": "string", "description": "Video size such as 1280x720."},
+                    "model": {"type": "string", "description": "Video model name. Optional."},
+                },
+                "required": ["prompt"],
+            },
+        },
+    },
 ]
+
+DANGEROUS_PATTERNS = [
+    (r"\brm\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*(?:r[a-zA-Z]*f|f[a-zA-Z]*r)[a-zA-Z]*\b", "recursive or forced delete"),
+    (r"\brm\s+(?:-[a-zA-Z]*\s+)*-[a-zA-Z]*r[a-zA-Z]*\b", "recursive delete"),
+    (r"\bsudo\b|\bdoas\b|(?:^|[;&|]\s*)su(?:\s|$)", "administrator or user switch"),
+    (r"\bgit\s+reset\s+--hard\b|\bgit\s+clean\s+-[a-zA-Z]*f", "discard uncommitted work"),
+    (r"\bgit\s+push\b[^;&|]*\s(?:--force\b|-f\b|--force-with-lease\b)", "force push"),
+    (r"\bdd\s+if=|\bmkfs(?:\.\w+)?\b|\bfdisk\b|\bparted\b", "disk write or format"),
+    (r"\b(?:shutdown|reboot|poweroff|halt)\b", "shut down the machine"),
+    (r"\b(?:chmod|chown)\s+[^;&|]*(?:-R\b|--recursive\b)", "recursive permission change"),
+    (r"\b(?:curl|wget)\b[^;&|]*\|\s*(?:ba|z)?sh\b", "run a remote script"),
+    (r"\bkill\s+-9\b|\bkillall\b|\bpkill\b", "force kill processes"),
+    (r"\b(?:crontab\s+-r|useradd|userdel|passwd)\b", "change system accounts or scheduled jobs"),
+    (r">\s*/dev/(?:sd|nvme|mmcblk)|>\s*/etc/", "overwrite a system file"),
+]
+
+
+def dangerous_reason(command):
+    text = str(command or "")
+    for pattern, reason in DANGEROUS_PATTERNS:
+        if re.search(pattern, text):
+            return reason
+    return None
 
 
 def truncate(text, limit=None):
@@ -479,6 +662,223 @@ def tool_view_image(root, args):
     }
 
 
+def format_todos(items):
+    if not items:
+        return "[todo list is empty]"
+    marks = {"pending": "[ ]", "in_progress": "[~]", "done": "[x]"}
+    return "\n".join(
+        f"{marks.get(item.get('status'), '[ ]')} {item.get('text', '')}" for item in items
+    )
+
+
+def tool_todo(root, args, session):
+    hooks = (session or {}).get("hooks") or {}
+    load = hooks.get("load_todos")
+    save = hooks.get("save_todos")
+    if load is None or save is None:
+        raise ToolError("todo list is not available")
+    action = str(args.get("action") or "list").strip().lower()
+    if action == "list":
+        return format_todos(load())
+    if action != "set":
+        raise ToolError("action must be set or list")
+    raw = args.get("todos")
+    if not isinstance(raw, list):
+        raise ToolError("todos must be a list")
+    items = []
+    for entry in raw[:50]:
+        if isinstance(entry, dict):
+            text = str(entry.get("text") or entry.get("content") or "").strip()[:300]
+            status = str(entry.get("status") or "pending").strip().lower()
+        else:
+            text = str(entry).strip()[:300]
+            status = "pending"
+        if not text:
+            continue
+        if status not in ("pending", "in_progress", "done"):
+            status = "pending"
+        items.append({"text": text, "status": status})
+    save(items)
+    return format_todos(items)
+
+
+def tool_clarify(root, args, session):
+    hooks = (session or {}).get("hooks") or {}
+    ask = hooks.get("ask")
+    if ask is None:
+        raise ToolError("asking the user is not available")
+    question = str(args.get("question") or "").strip()
+    if not question:
+        raise ToolError("question is required")
+    raw_options = args.get("options")
+    options = []
+    if isinstance(raw_options, list):
+        options = [str(item).strip()[:200] for item in raw_options if str(item).strip()][:6]
+    answer = ask(question, options)
+    return f"The user answered: {answer}"
+
+
+def tool_memory(root, args, session):
+    try:
+        return memory.manage_memory(
+            args.get("target"), args.get("action"), args.get("content") or "", args.get("old_text") or ""
+        )
+    except ValueError as exc:
+        raise ToolError(str(exc))
+
+
+def tool_skill(root, args, session):
+    paths = [Path(config.BASE_DIR) / "SKILL.md"]
+    local = root / "SKILL.md"
+    if local.is_file() and local.resolve() not in [p.resolve() for p in paths if p.is_file()]:
+        paths.append(local)
+    chunks = []
+    for path in paths:
+        if path.is_file():
+            chunks.append(path.read_text(encoding="utf-8", errors="replace"))
+    if not chunks:
+        raise ToolError("SKILL.md was not found")
+    content = "\n\n".join(chunks)
+    name = str(args.get("name") or "").strip().lower()
+    if not name:
+        return content
+    lines = content.splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line.startswith("## ") and name in line[3:].strip().lower():
+            start = index
+            break
+    if start is None:
+        raise ToolError(f"skill not found: {name}")
+    end = len(lines)
+    for index in range(start + 1, len(lines)):
+        if lines[index].startswith("## "):
+            end = index
+            break
+    return "\n".join(lines[start:end]).strip()
+
+
+def tool_browser(root, args, session):
+    runner = Path(config.BASE_DIR) / "browser_runner.js"
+    if not runner.is_file():
+        raise ToolError("browser runner is missing")
+    payload = {
+        "url": str(args.get("url") or "").strip(),
+        "steps": args.get("steps") if isinstance(args.get("steps"), list) else [],
+        "timeout": max(5, min(to_int(args.get("timeout"), 60), 180)),
+    }
+    if not payload["url"] and not payload["steps"]:
+        raise ToolError("url or steps is required")
+    screenshot = None
+    if args.get("screenshot"):
+        raw_path = str(args.get("path") or "").strip()
+        if not raw_path:
+            raw_path = f"generated/browser-{time.strftime('%Y%m%d-%H%M%S')}.png"
+        target = resolve_path(root, raw_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload["screenshot"] = str(target)
+        screenshot = target
+    try:
+        proc = subprocess.run(
+            ["node", str(runner), json.dumps(payload)],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=payload["timeout"] + 40,
+        )
+    except FileNotFoundError:
+        raise ToolError("node is not installed; the browser tool needs node and playwright")
+    except subprocess.TimeoutExpired:
+        raise ToolError("browser timed out")
+    if proc.returncode != 0:
+        raise ToolError((proc.stderr or "browser failed").strip()[:500])
+    try:
+        data = json.loads(proc.stdout)
+    except ValueError:
+        raise ToolError("browser returned invalid output")
+    lines = [f"URL: {data.get('url') or payload['url']}", f"Title: {data.get('title') or ''}"]
+    if data.get("results"):
+        lines.append("\n".join(str(item) for item in data["results"]))
+    text = str(data.get("text") or "").strip()
+    lines.append(text or "[page has no text]")
+    if screenshot is not None:
+        lines.append(f"\nScreenshot saved to {screenshot.relative_to(root)}")
+    return "\n".join(lines)
+
+
+def media_settings(session):
+    settings = (session or {}).get("settings") or {}
+    if not settings.get("base_url"):
+        raise ToolError("server URL is missing; set it in Settings")
+    return settings
+
+
+def generated_path(root, args, default_name):
+    raw = str(args.get("path") or "").strip()
+    target = resolve_path(root, raw or default_name)
+    if target == root or target.is_dir():
+        raise ToolError("path must point to a file")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def tool_generate_image(root, args, session):
+    prompt = str(args.get("prompt") or "").strip()
+    if not prompt:
+        raise ToolError("prompt is required")
+    target = generated_path(
+        root, args, f"generated/image-{time.strftime('%Y%m%d-%H%M%S')}.png"
+    )
+    try:
+        data = media.generate_image(
+            media_settings(session), prompt, size=str(args.get("size") or ""), model=str(args.get("model") or "")
+        )
+    except media.MediaError as exc:
+        raise ToolError(str(exc))
+    target.write_bytes(data)
+    return f"saved image to {target.relative_to(root)} ({len(data)} bytes)"
+
+
+def tool_generate_speech(root, args, session):
+    text = str(args.get("text") or "").strip()
+    if not text:
+        raise ToolError("text is required")
+    target = generated_path(
+        root, args, f"generated/speech-{time.strftime('%Y%m%d-%H%M%S')}.mp3"
+    )
+    try:
+        data = media.generate_speech(
+            media_settings(session), text, voice=str(args.get("voice") or ""), model=str(args.get("model") or "")
+        )
+    except media.MediaError as exc:
+        raise ToolError(str(exc))
+    target.write_bytes(data)
+    return f"saved speech to {target.relative_to(root)} ({len(data)} bytes)"
+
+
+def tool_generate_video(root, args, session):
+    prompt = str(args.get("prompt") or "").strip()
+    if not prompt:
+        raise ToolError("prompt is required")
+    seconds = max(1, min(to_int(args.get("seconds"), 4), 60))
+    target = generated_path(
+        root, args, f"generated/video-{time.strftime('%Y%m%d-%H%M%S')}.mp4"
+    )
+    try:
+        data = media.generate_video(
+            media_settings(session),
+            prompt,
+            seconds=seconds,
+            size=str(args.get("size") or ""),
+            model=str(args.get("model") or ""),
+        )
+    except media.MediaError as exc:
+        raise ToolError(str(exc))
+    target.write_bytes(data)
+    return f"saved video to {target.relative_to(root)} ({len(data)} bytes)"
+
+
 HANDLERS = {
     "run_command": tool_run_command,
     "read_file": tool_read_file,
@@ -491,13 +891,29 @@ HANDLERS = {
     "view_image": tool_view_image,
 }
 
+SESSION_HANDLERS = {
+    "todo": tool_todo,
+    "clarify": tool_clarify,
+    "memory": tool_memory,
+    "skill": tool_skill,
+    "browser": tool_browser,
+    "generate_image": tool_generate_image,
+    "generate_speech": tool_generate_speech,
+    "generate_video": tool_generate_video,
+}
 
-def execute_tool(root, name, arguments):
+
+def execute_tool(root, name, arguments, session=None):
+    args = arguments if isinstance(arguments, dict) else {}
     handler = HANDLERS.get(name)
-    if handler is None:
+    session_handler = SESSION_HANDLERS.get(name)
+    if handler is None and session_handler is None:
         return False, f"error: unknown tool {name}", []
     try:
-        result = handler(root, arguments if isinstance(arguments, dict) else {})
+        if handler is not None:
+            result = handler(root, args)
+        else:
+            result = session_handler(root, args, session)
         if isinstance(result, dict):
             text = truncate(str(result.get("text") or ""))
             attachments = result.get("attachments") or []

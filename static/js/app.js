@@ -516,6 +516,9 @@ function shortArguments(raw) {
             else if (typeof parsed.path === "string") text = parsed.path;
             else if (typeof parsed.url === "string") text = parsed.url;
             else if (typeof parsed.pattern === "string") text = parsed.pattern;
+            else if (typeof parsed.prompt === "string") text = parsed.prompt;
+            else if (typeof parsed.text === "string") text = parsed.text;
+            else if (typeof parsed.question === "string") text = parsed.question;
             else text = JSON.stringify(parsed);
         }
     } catch {
@@ -536,6 +539,14 @@ function toolIcon(name) {
         search_files: "bi-search",
         fetch_url: "bi-globe",
         view_image: "bi-image",
+        todo: "bi-check2-square",
+        clarify: "bi-question-circle",
+        memory: "bi-journal-bookmark",
+        skill: "bi-lightbulb",
+        browser: "bi-window",
+        generate_image: "bi-image",
+        generate_speech: "bi-volume-up",
+        generate_video: "bi-camera-video",
     };
     return icons[name] || "bi-gear";
 }
@@ -586,6 +597,149 @@ function handleToolEnd({ conversation_id, id, ok, content }) {
     if (pre) pre.textContent = content || "";
     if (!ok) card.open = true;
     scrollToBottom();
+}
+
+function streamingLog() {
+    const article = el.thread.querySelector(".is-streaming");
+    if (!article) return null;
+    let log = article.querySelector(".tool-log");
+    if (!log) {
+        log = document.createElement("div");
+        log.className = "tool-log";
+        article.insertBefore(log, article.querySelector(".msg-body"));
+    }
+    return log;
+}
+
+function approvalCommandText(raw) {
+    let text = raw || "";
+    try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.command === "string") text = parsed.command;
+    } catch {
+        text = raw || "";
+    }
+    return text.length > 500 ? `${text.slice(0, 500)}…` : text;
+}
+
+function handleApprovalRequest({ conversation_id, token, reason, arguments: rawArgs }) {
+    if (conversation_id !== state.activeId) return;
+    const log = streamingLog();
+    if (!log) return;
+    const card = document.createElement("div");
+    card.className = "ask-card ask-approval";
+    const title = document.createElement("div");
+    title.className = "ask-title";
+    title.innerHTML = '<i class="bi bi-exclamation-triangle" aria-hidden="true"></i>';
+    const label = document.createElement("span");
+    label.textContent = tr("approval_title");
+    title.append(label);
+    const desc = document.createElement("p");
+    desc.className = "ask-text";
+    desc.textContent = tr("approval_reason", { reason });
+    const code = document.createElement("code");
+    code.className = "ask-code";
+    code.dir = "ltr";
+    code.textContent = approvalCommandText(rawArgs);
+    const actions = document.createElement("div");
+    actions.className = "ask-actions";
+    const ok = document.createElement("button");
+    ok.type = "button";
+    ok.className = "ask-btn is-ok";
+    ok.textContent = tr("approval_approve");
+    const no = document.createElement("button");
+    no.type = "button";
+    no.className = "ask-btn is-no";
+    no.textContent = tr("approval_deny");
+    const finish = (approved) => {
+        if (!ok.isConnected) return;
+        actions.innerHTML = "";
+        const note = document.createElement("span");
+        note.className = "ask-note";
+        note.textContent = approved ? tr("approval_approved") : tr("approval_denied");
+        actions.append(note);
+        card.classList.add(approved ? "is-approved" : "is-denied");
+        socket.emit("tool_approval", { token, approved });
+    };
+    ok.addEventListener("click", () => finish(true));
+    no.addEventListener("click", () => finish(false));
+    actions.append(ok, no);
+    card.append(title, desc, code, actions);
+    log.append(card);
+    scrollToBottom();
+}
+
+function handleClarifyRequest({ conversation_id, token, question, options }) {
+    if (conversation_id !== state.activeId) return;
+    const log = streamingLog();
+    if (!log) return;
+    const card = document.createElement("div");
+    card.className = "ask-card ask-clarify";
+    const title = document.createElement("div");
+    title.className = "ask-title";
+    title.innerHTML = '<i class="bi bi-question-circle" aria-hidden="true"></i>';
+    const label = document.createElement("span");
+    label.textContent = tr("clarify_title");
+    title.append(label);
+    const text = document.createElement("p");
+    text.className = "ask-text";
+    text.dir = "auto";
+    text.textContent = question || "";
+    const actions = document.createElement("div");
+    actions.className = "ask-actions";
+    let settled = false;
+    const finish = (answer) => {
+        if (settled) return;
+        settled = true;
+        actions.innerHTML = "";
+        const note = document.createElement("span");
+        note.className = "ask-note";
+        note.textContent = answer ? `${tr("clarify_answered")}: ${answer}` : tr("approval_denied");
+        actions.append(note);
+        card.classList.add("is-approved");
+        socket.emit("clarify_answer", { token, answer });
+    };
+    card.append(title, text);
+    for (const option of options || []) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "ask-btn";
+        button.textContent = option;
+        button.addEventListener("click", () => finish(option));
+        actions.append(button);
+    }
+    const row = document.createElement("div");
+    row.className = "ask-input-row";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "ask-input";
+    input.placeholder = tr("clarify_reply_placeholder");
+    input.dir = "auto";
+    const send = document.createElement("button");
+    send.type = "button";
+    send.className = "ask-btn is-ok";
+    send.textContent = tr("clarify_send");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ask-btn is-no";
+    cancel.textContent = tr("clarify_cancel");
+    const submit = () => {
+        const value = input.value.trim();
+        if (value) finish(value);
+    };
+    send.addEventListener("click", submit);
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" && !e.isComposing) {
+            e.preventDefault();
+            submit();
+        }
+    });
+    cancel.addEventListener("click", () => finish(""));
+    row.append(input, send, cancel);
+    card.append(actions, row);
+    log.append(card);
+    scrollToBottom();
+    input.focus();
 }
 
 function handleStreamStart({ conversation_id }) {
@@ -1021,6 +1175,8 @@ function connectSocket() {
     socket.on("stream_end", handleStreamEnd);
     socket.on("tool_start", handleToolStart);
     socket.on("tool_end", handleToolEnd);
+    socket.on("approval_request", handleApprovalRequest);
+    socket.on("clarify_request", handleClarifyRequest);
 
     socket.on("error_message", ({ message }) => {
         const typing = el.thread.querySelector(".is-typing");

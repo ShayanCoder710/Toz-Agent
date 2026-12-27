@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
+import json
 import os
+import threading
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -25,6 +28,8 @@ socketio = SocketIO(app, async_mode="threading")
 
 LOCAL_USER_ID = 1
 DEFAULT_TITLES = {"گفتگوی تازه", "New conversation"}
+PENDING = {}
+PENDING_LOCK = threading.Lock()
 
 
 def utcnow():
@@ -72,6 +77,7 @@ class Conversation(db.Model):
     )
     title = db.Column(db.String(120), nullable=False, default="گفتگوی تازه")
     workspace = db.Column(db.String(1000), nullable=False, default="")
+    todos = db.Column(db.Text, nullable=False, default="[]")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     user = db.relationship("User", back_populates="conversations")
@@ -528,6 +534,22 @@ def store_reply(conversation_id, role, content, prompt_tokens=0, completion_toke
         return message.to_dict()
 
 
+def wait_for_user(room, conversation_id, event_name, payload, timeout):
+    token = uuid.uuid4().hex
+    item = {"event": threading.Event(), "result": None}
+    with PENDING_LOCK:
+        PENDING[token] = item
+    socketio.emit(
+        event_name,
+        {"conversation_id": conversation_id, "token": token, **payload},
+        to=room,
+    )
+    finished = item["event"].wait(timeout)
+    with PENDING_LOCK:
+        PENDING.pop(token, None)
+    return item["result"] if finished else None
+
+
 def stream_reply(conversation_id, history, lang, user_id):
     room = f"conv-{conversation_id}"
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
@@ -544,12 +566,54 @@ def stream_reply(conversation_id, history, lang, user_id):
         if conv is not None:
             settings = {**settings, "workspace": conversation_workspace(conv)}
 
+    def load_todos():
+        with app.app_context():
+            conv = db.session.get(Conversation, conversation_id)
+            if conv is None:
+                return []
+            try:
+                items = json.loads(conv.todos or "[]")
+            except ValueError:
+                return []
+            return items if isinstance(items, list) else []
+
+    def save_todos(items):
+        with app.app_context():
+            conv = db.session.get(Conversation, conversation_id)
+            if conv is not None:
+                conv.todos = json.dumps(items, ensure_ascii=False)
+                db.session.commit()
+
+    def approve(payload):
+        result = wait_for_user(
+            room, conversation_id, "approval_request", payload, config.APPROVAL_TIMEOUT
+        )
+        return bool(result and result.get("approved"))
+
+    def ask(question, options):
+        result = wait_for_user(
+            room,
+            conversation_id,
+            "clarify_request",
+            {"question": question, "options": options or []},
+            config.CLARIFY_TIMEOUT,
+        )
+        if result and result.get("answer"):
+            return str(result["answer"])[:2000]
+        return "[no answer from user]"
+
+    hooks = {
+        "approve": approve,
+        "ask": ask,
+        "load_todos": load_todos,
+        "save_todos": save_todos,
+    }
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
     try:
         if not settings["base_url"] or not settings["model"]:
             emit_event({"type": "text", "delta": translate(lang, "model_not_configured")})
         else:
-            run_agent(settings, history, lang, emit_event, usage)
+            run_agent(settings, history, lang, emit_event, usage, hooks)
     except ModelError as exc:
         separator = "\n\n" if pieces else ""
         emit_event(
@@ -722,6 +786,26 @@ def handle_leave(data):
         leave_room(f"conv-{conversation_id}")
 
 
+@socketio.on("tool_approval")
+def handle_tool_approval(data):
+    data = data if isinstance(data, dict) else {}
+    with PENDING_LOCK:
+        item = PENDING.get(str(data.get("token") or ""))
+    if item is not None:
+        item["result"] = {"approved": bool(data.get("approved"))}
+        item["event"].set()
+
+
+@socketio.on("clarify_answer")
+def handle_clarify_answer(data):
+    data = data if isinstance(data, dict) else {}
+    with PENDING_LOCK:
+        item = PENDING.get(str(data.get("token") or ""))
+    if item is not None:
+        item["result"] = {"answer": str(data.get("answer") or "")}
+        item["event"].set()
+
+
 @socketio.on("send_message")
 def handle_send_message(data):
     data = data if isinstance(data, dict) else {}
@@ -799,6 +883,11 @@ def ensure_schema():
         with db.engine.begin() as connection:
             connection.execute(
                 text("ALTER TABLE conversations ADD COLUMN workspace VARCHAR(1000) NOT NULL DEFAULT ''")
+            )
+    if "todos" not in conversation_columns:
+        with db.engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE conversations ADD COLUMN todos TEXT NOT NULL DEFAULT '[]'")
             )
     message_columns = {col["name"] for col in inspector.get_columns("messages")}
     with db.engine.begin() as connection:
