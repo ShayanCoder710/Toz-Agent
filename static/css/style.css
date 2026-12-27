@@ -1513,3 +1513,349 @@ html[dir="ltr"] .sidebar.is-open {
         margin-inline-start: 0;
     }
 }
+
+.folder-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-inline-start: auto;
+    max-width: 210px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 12.5px;
+    transition: border-color 0.16s ease, color 0.16s ease;
+}
+
+.folder-chip:hover,
+.folder-chip:focus-visible {
+    border-color: var(--amber);
+    color: var(--text);
+}
+
+.folder-chip i {
+    color: var(--amber);
+    font-size: 14px;
+}
+
+.folder-chip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: ltr;
+}
+
+.folder-nav {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.folder-nav .icon-btn {
+    flex-shrink: 0;
+    width: 38px;
+    height: 38px;
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+}
+
+.folder-nav .icon-btn:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--amber);
+}
+
+.folder-nav .icon-btn:disabled {
+    opacity: 0.4;
+}
+
+.folder-nav input {
+    flex: 1;
+    min-width: 0;
+    height: 38px;
+    padding: 0 10px;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: 7px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+}
+
+.folder-nav input:focus {
+    outline: none;
+    border-color: var(--amber);
+    box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
+.folder-shortcuts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+}
+
+.folder-shortcut {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 9px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: transparent;
+    font-size: 12px;
+    color: var(--muted);
+}
+
+.folder-shortcut:hover {
+    background: var(--panel);
+    color: var(--text);
+}
+
+.folder-shortcut i {
+    color: var(--amber);
+    font-size: 13px;
+}
+
+.folder-list {
+    flex: 1;
+    min-height: 160px;
+    max-height: 46vh;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    margin-bottom: 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.folder-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 9px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: var(--text);
+    text-align: start;
+}
+
+.folder-item:hover,
+.folder-item:focus-visible {
+    background: var(--panel-2);
+}
+
+.folder-item i {
+    color: var(--amber);
+    font-size: 15px;
+}
+
+.folder-item span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.folder-empty {
+    margin: auto;
+    padding: 18px;
+    font-size: 12.5px;
+    color: var(--faint);
+    text-align: center;
+}
+
+.msg-body.md {
+    white-space: normal;
+    line-height: 1.95;
+}
+
+.md > :first-child {
+    margin-top: 0;
+}
+
+.md > :last-child {
+    margin-bottom: 0;
+}
+
+.md p {
+    margin: 0 0 0.85em;
+}
+
+.md h1,
+.md h2,
+.md h3,
+.md h4 {
+    margin: 1.1em 0 0.5em;
+    font-weight: 800;
+    line-height: 1.55;
+    color: var(--text);
+}
+
+.md h1 {
+    font-size: 1.32em;
+}
+
+.md h2 {
+    font-size: 1.18em;
+}
+
+.md h3,
+.md h4 {
+    font-size: 1.06em;
+}
+
+.md ul,
+.md ol {
+    margin: 0 0 0.85em;
+    padding-inline-start: 1.5em;
+}
+
+.md li {
+    margin: 0.25em 0;
+}
+
+.md li > ul,
+.md li > ol {
+    margin: 0.25em 0 0;
+}
+
+.md a {
+    color: var(--amber);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    overflow-wrap: anywhere;
+}
+
+.md strong {
+    color: #ffffff;
+    font-weight: 700;
+}
+
+.md blockquote {
+    margin: 0 0 0.85em;
+    padding: 2px 14px;
+    border-inline-start: 2px solid var(--line-strong);
+    color: var(--muted);
+}
+
+.md hr {
+    margin: 1.1em 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+}
+
+.md code {
+    padding: 1px 5px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel);
+    font-family: var(--mono);
+    font-size: 0.86em;
+    direction: ltr;
+    unicode-bidi: isolate;
+}
+
+.md-code {
+    margin: 0 0 0.9em;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    background: #0e0e0e;
+    overflow: hidden;
+}
+
+.md-code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+}
+
+.md-lang {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    direction: ltr;
+}
+
+.md-copy {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 24px;
+    border-radius: 5px;
+    color: var(--muted);
+    font-size: 12px;
+    transition: background 0.16s ease, color 0.16s ease;
+}
+
+.md-copy:hover {
+    background: var(--panel-2);
+    color: var(--text);
+}
+
+.md-code pre {
+    margin: 0;
+    padding: 11px 13px;
+    overflow-x: auto;
+    direction: ltr;
+    text-align: left;
+    scrollbar-width: thin;
+}
+
+.md-code code {
+    display: block;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.8;
+    white-space: pre;
+    unicode-bidi: normal;
+}
+
+.md table {
+    display: block;
+    width: 100%;
+    margin: 0 0 0.9em;
+    border-collapse: collapse;
+    overflow-x: auto;
+    font-size: 14px;
+}
+
+.md th,
+.md td {
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    text-align: start;
+}
+
+.md th {
+    background: var(--panel);
+    font-weight: 700;
+    color: var(--text);
+}
+
+@media (max-width: 600px) {
+    .folder-chip {
+        max-width: 120px;
+    }
+
+    .msg-body.md {
+        line-height: 1.9;
+    }
+}

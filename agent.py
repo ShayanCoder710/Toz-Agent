@@ -4,17 +4,28 @@ import config
 from llm import ModelClient, ModelError
 from tools import TOOL_SPECS, execute_tool, truncate, workspace_root
 
-SYSTEM_PROMPT = """You are Toz, an AI agent that runs locally on the user's Linux computer.
-You can use tools to read and write files, run shell commands, search the workspace and fetch web pages.
-Workspace root: {workspace}
-Operating system: Linux.
-Rules:
-- Use tools when the task needs real actions or facts from the machine. Never guess file contents or command output.
-- All file paths are relative to the workspace root.
-- Work in small steps and check the result of each tool before you continue.
-- Do not run destructive commands unless the user clearly asked for them.
-- When you finish, answer briefly and clearly. Mention the files you changed and the commands you ran.
-- Reply in the same language as the user's message. When the language is not clear, reply in {lang_name}.
+SYSTEM_PROMPT = """You are Toz, an AI coding agent on the user's Linux laptop. You work inside one project folder and use tools to inspect files, change code, run commands and look at images.
+
+Project folder: {workspace}
+OS: Linux. Shell: bash.
+
+How to work:
+- Inspect before you change. Search or list files, then read only the lines you need. Never guess file contents or command output.
+- Prefer edit_file for small changes. Use write_file only for new files or full rewrites.
+- Batch independent tool calls in one step. Do not repeat a call you already made.
+- After a code change, run a small check (build, lint or test) when it helps.
+- Ask the user only when missing information blocks the task.
+- Do not run destructive commands (rm -rf, git reset --hard, git push --force) unless the user clearly asks.
+- All paths are relative to the project folder.
+
+Images:
+- Use view_image to look at an image file when it helps (screenshots, diagrams, photos, UI bugs).
+
+Answer style:
+- Be concise. No filler, no repeating the question, no pasting file contents again.
+- Use Markdown: fenced code blocks with a language tag, short lists, and headings for long answers.
+- Say which files you changed and which commands you ran.
+- Reply in the user's language. If it is not clear, reply in {lang_name}.
 """
 
 
@@ -28,6 +39,32 @@ def parse_arguments(raw):
     except ValueError:
         return None
     return value if isinstance(value, dict) else None
+
+
+def compact_old_tool_outputs(messages):
+    tool_indexes = [
+        index
+        for index, message in enumerate(messages)
+        if message.get("role") == "tool" and isinstance(message.get("content"), str)
+    ]
+    old_indexes = tool_indexes[: max(0, len(tool_indexes) - config.RECENT_TOOL_OUTPUTS)]
+    limit = config.OLD_TOOL_OUTPUT_CHARS
+    for index in old_indexes:
+        content = messages[index]["content"]
+        if len(content) <= limit:
+            continue
+        head = content[: int(limit * 0.65)].rstrip()
+        tail = content[-int(limit * 0.35) :].lstrip()
+        removed = len(content) - len(head) - len(tail)
+        messages[index]["content"] = f"{head}\n... [{removed} characters omitted] ...\n{tail}"
+
+
+def image_message(attachments):
+    parts = [{"type": "text", "text": "Image attached by the view_image tool:"}]
+    for item in attachments:
+        url = f"data:{item['mime']};base64,{item['data']}"
+        parts.append({"type": "image_url", "image_url": {"url": url}})
+    return {"role": "user", "content": parts}
 
 
 def run_agent(settings, history, lang, emit):
@@ -96,9 +133,9 @@ def run_agent(settings, history, lang, emit):
             )
             arguments = parse_arguments(raw_arguments)
             if arguments is None:
-                ok, output = False, "error: arguments are not valid JSON object"
+                ok, output, attachments = False, "error: arguments are not valid JSON object", []
             else:
-                ok, output = execute_tool(root, name, arguments)
+                ok, output, attachments = execute_tool(root, name, arguments)
             emit(
                 {
                     "type": "tool_end",
@@ -109,7 +146,15 @@ def run_agent(settings, history, lang, emit):
                 }
             )
             messages.append(
-                {"role": "tool", "tool_call_id": call["id"], "content": output}
+                {
+                    "role": "tool",
+                    "tool_call_id": call["id"],
+                    "content": truncate(output, config.MAX_TOOL_OUTPUT_CHARS),
+                }
             )
+            if attachments:
+                messages.append(image_message(attachments))
+
+        compact_old_tool_outputs(messages)
 
     raise ModelError("stopped after too many tool steps")

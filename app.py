@@ -6,6 +6,7 @@ from pathlib import Path
 from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
 from flask_socketio import SocketIO, emit, join_room, leave_room
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import inspect as sa_inspect, text
 
 import config
 from agent import run_agent
@@ -70,6 +71,7 @@ class Conversation(db.Model):
         db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     title = db.Column(db.String(120), nullable=False, default="گفتگوی تازه")
+    workspace = db.Column(db.String(1000), nullable=False, default="")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     user = db.relationship("User", back_populates="conversations")
@@ -84,6 +86,7 @@ class Conversation(db.Model):
         data = {
             "id": self.id,
             "title": self.title,
+            "workspace": conversation_workspace(self),
             "created_at": iso(self.created_at),
             "updated_at": iso(self.updated_at),
         }
@@ -112,6 +115,12 @@ class Message(db.Model):
             "content": self.content,
             "created_at": iso(self.created_at),
         }
+
+
+def conversation_workspace(conv):
+    path = (conv.workspace or "").strip() or config.DEFAULT_WORKSPACE
+    path = os.path.abspath(os.path.expanduser(path))
+    return path if os.path.isdir(path) else BASE_DIR
 
 
 def iso(value):
@@ -287,10 +296,59 @@ def list_conversations():
 def create_conversation():
     payload = request.get_json(silent=True) or {}
     title = (payload.get("title") or "").strip()[:120] or t("new_conversation")
-    conv = Conversation(user_id=LOCAL_USER_ID, title=title)
+    raw_workspace = str(payload.get("workspace") or "").strip()
+    if raw_workspace:
+        workspace = os.path.abspath(os.path.expanduser(raw_workspace))
+        if not os.path.isdir(workspace):
+            return jsonify({"error": t("workspace_invalid")}), 400
+    else:
+        workspace = load_settings(LOCAL_USER_ID)["workspace"]
+    conv = Conversation(user_id=LOCAL_USER_ID, title=title, workspace=workspace)
     db.session.add(conv)
     db.session.commit()
     return jsonify(conv.to_dict(with_count=True)), 201
+
+
+@app.get("/api/folders")
+def browse_folders():
+    home = os.path.expanduser("~")
+    raw = (request.args.get("path") or "").strip()
+    target = os.path.abspath(os.path.expanduser(raw)) if raw else home
+    if not os.path.isdir(target):
+        target = home if os.path.isdir(home) else BASE_DIR
+    dirs = []
+    try:
+        entries = sorted(
+            Path(target).iterdir(), key=lambda item: item.name.lower()
+        )
+    except OSError:
+        entries = []
+    for entry in entries:
+        if entry.name.startswith("."):
+            continue
+        try:
+            if not entry.is_dir():
+                continue
+        except OSError:
+            continue
+        dirs.append({"name": entry.name, "path": str(entry)})
+        if len(dirs) >= 300:
+            break
+    shortcuts = []
+    for name in ("Desktop", "Documents", "Downloads", "Projects"):
+        path = os.path.join(home, name)
+        if os.path.isdir(path):
+            shortcuts.append({"name": name, "path": path})
+    shortcuts.insert(0, {"name": "Home", "path": home})
+    parent = os.path.dirname(target) if target != "/" else None
+    return jsonify(
+        {
+            "path": target,
+            "parent": parent,
+            "shortcuts": shortcuts,
+            "dirs": dirs,
+        }
+    )
 
 
 def owned_conversation(conversation_id):
@@ -316,10 +374,18 @@ def rename_conversation(conversation_id):
     if conv is None:
         return jsonify({"error": t("conv_not_found")}), 404
     payload = request.get_json(silent=True) or {}
-    title = (payload.get("title") or "").strip()[:120]
-    if not title:
-        return jsonify({"error": t("title_empty")}), 400
-    conv.title = title
+    if "title" in payload:
+        title = (payload.get("title") or "").strip()[:120]
+        if not title:
+            return jsonify({"error": t("title_empty")}), 400
+        conv.title = title
+    if "workspace" in payload:
+        raw = str(payload.get("workspace") or "").strip()
+        if raw:
+            workspace = os.path.abspath(os.path.expanduser(raw))
+            if not os.path.isdir(workspace):
+                return jsonify({"error": t("workspace_invalid")}), 400
+            conv.workspace = workspace
     db.session.commit()
     return jsonify(conv.to_dict(with_count=True))
 
@@ -392,6 +458,10 @@ def build_history(rows):
         if message.role not in ("user", "assistant"):
             continue
         history.append({"role": message.role, "content": message.content})
+    if len(history) > config.MAX_HISTORY_MESSAGES:
+        history = history[-config.MAX_HISTORY_MESSAGES :]
+        while history and history[0]["role"] != "user":
+            history.pop(0)
     return history
 
 
@@ -451,6 +521,9 @@ def stream_reply(conversation_id, history, lang, user_id):
 
     with app.app_context():
         settings = load_settings(user_id)
+        conv = db.session.get(Conversation, conversation_id)
+        if conv is not None:
+            settings = {**settings, "workspace": conversation_workspace(conv)}
 
     try:
         if not settings["base_url"] or not settings["model"]:
@@ -484,6 +557,9 @@ def stream_reply(conversation_id, history, lang, user_id):
 
 def build_command_context(user, conversation_id, keep_message_id, lang, settings):
     lang_box = {"value": lang}
+    conv_row = db.session.get(Conversation, conversation_id)
+    if conv_row is not None:
+        settings = {**settings, "workspace": conversation_workspace(conv_row)}
     settings_box = {"value": settings}
 
     def tr(key, **params):
@@ -507,6 +583,13 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         workspace = os.path.abspath(os.path.expanduser(path))
         if not os.path.isdir(workspace):
             raise ToolError(tr("workspace_invalid"))
+        conv = db.session.get(Conversation, conversation_id)
+        if conv is not None:
+            conv.workspace = workspace
+            conv.updated_at = utcnow()
+            db.session.commit()
+            settings_box["value"] = {**settings_box["value"], "workspace": workspace}
+            return settings_box["value"]
         return save({"workspace": workspace})
 
     def message_count():
@@ -636,8 +719,19 @@ def handle_send_message(data):
             else None
         )
         if conv is None:
+            raw_workspace = data.get("workspace")
+            raw_workspace = raw_workspace.strip() if isinstance(raw_workspace, str) else ""
+            workspace = ""
+            if raw_workspace:
+                candidate = os.path.abspath(os.path.expanduser(raw_workspace))
+                if os.path.isdir(candidate):
+                    workspace = candidate
+            if not workspace:
+                workspace = load_settings(uid)["workspace"]
             conv = Conversation(
-                user_id=uid, title=generate_title(content, t("new_conversation"))
+                user_id=uid,
+                title=generate_title(content, t("new_conversation")),
+                workspace=workspace,
             )
             db.session.add(conv)
             db.session.flush()
@@ -672,8 +766,18 @@ def handle_send_message(data):
         socketio.start_background_task(stream_reply, conv_id, history, lang, uid)
 
 
+def ensure_schema():
+    columns = {col["name"] for col in sa_inspect(db.engine).get_columns("conversations")}
+    if "workspace" not in columns:
+        with db.engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE conversations ADD COLUMN workspace VARCHAR(1000) NOT NULL DEFAULT ''")
+            )
+
+
 with app.app_context():
     db.create_all()
+    ensure_schema()
     ensure_local_user()
 
 

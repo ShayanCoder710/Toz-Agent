@@ -1,5 +1,6 @@
 import { Eggy } from "./eggy.js";
 import { LANG, LOCALE, tr, num } from "./i18n.js";
+import { renderMarkdown } from "./markdown.js?v=3";
 
 const $ = (sel) => document.querySelector(sel);
 const el = {
@@ -41,6 +42,16 @@ const el = {
     modelState: $("#modelState"),
     modelStateText: $("#modelStateText"),
     cmdMenu: $("#cmdMenu"),
+    folderChip: $("#folderChip"),
+    folderChipText: $("#folderChipText"),
+    foldersDrawer: $("#foldersDrawer"),
+    foldersClose: $("#foldersClose"),
+    folderUp: $("#folderUp"),
+    folderPathInput: $("#folderPathInput"),
+    folderShortcuts: $("#folderShortcuts"),
+    folderList: $("#folderList"),
+    folderSelectBtn: $("#folderSelectBtn"),
+    chooseFolderBtn: $("#chooseFolderBtn"),
 };
 
 const state = {
@@ -53,7 +64,13 @@ const state = {
     chart: null,
     menuItems: [],
     menuIndex: -1,
+    defaultWorkspace: "",
+    pendingWorkspace: null,
+    folderTarget: "conversation",
+    folderCurrent: "",
 };
+
+let renderQueued = false;
 
 const COMMANDS = [
     { name: "/help", key: "cmd_help" },
@@ -245,7 +262,12 @@ function createMessageNode(message, { streaming = false } = {}) {
     const body = document.createElement("div");
     body.className = "msg-body";
     body.dir = "auto";
-    body.textContent = message.content || "";
+    if (message.role === "assistant") {
+        body.classList.add("md");
+        body.innerHTML = renderMarkdown(message.content || "");
+    } else {
+        body.textContent = message.content || "";
+    }
 
     article.append(head, body);
     return { article, body };
@@ -297,6 +319,9 @@ async function openConversation(id) {
     try {
         const data = await api(`/api/conversations/${id}`);
         state.activeId = data.conversation.id;
+        const known = state.conversations.find((c) => c.id === state.activeId);
+        if (known) known.workspace = data.conversation.workspace;
+        refreshFolderChip();
         setActiveHeader(data.conversation.title, true);
         el.thread.innerHTML = "";
         if (data.messages.length === 0) {
@@ -325,8 +350,10 @@ function startNewConversation() {
         return;
     }
     state.activeId = null;
+    state.pendingWorkspace = null;
     el.thread.innerHTML = "";
     el.emptyState.hidden = false;
+    refreshFolderChip();
     setActiveHeader("", false);
     renderConversations();
     setSidebar(false);
@@ -413,7 +440,9 @@ function sendMessage() {
     autoGrow();
     updateSendState();
     el.emptyState.hidden = true;
-    socket.emit("send_message", { conversation_id: state.activeId, content });
+    const payload = { conversation_id: state.activeId, content };
+    if (!state.activeId && state.pendingWorkspace) payload.workspace = state.pendingWorkspace;
+    socket.emit("send_message", payload);
 }
 
 function commandMatches() {
@@ -502,8 +531,10 @@ function toolIcon(name) {
         write_file: "bi-file-earmark-plus",
         edit_file: "bi-pencil-square",
         list_directory: "bi-folder2-open",
+        find_files: "bi-file-earmark-search",
         search_files: "bi-search",
         fetch_url: "bi-globe",
+        view_image: "bi-image",
     };
     return icons[name] || "bi-gear";
 }
@@ -572,11 +603,21 @@ function handleStreamStart({ conversation_id }) {
     scrollToBottom(true);
 }
 
+function paintStream() {
+    if (!state.streamText || !state.streamBody) return;
+    state.streamBody.innerHTML = renderMarkdown(state.streamText);
+    scrollToBottom();
+}
+
 function handleStreamChunk({ conversation_id, delta }) {
     if (conversation_id !== state.activeId || !state.streamBody) return;
     state.streamText += delta;
-    state.streamBody.textContent = state.streamText;
-    scrollToBottom();
+    if (renderQueued) return;
+    renderQueued = true;
+    requestAnimationFrame(() => {
+        renderQueued = false;
+        paintStream();
+    });
 }
 
 function handleStreamEnd({ conversation_id, message }) {
@@ -607,11 +648,141 @@ async function refreshConversationMeta(conversationId) {
     if (conversationId === state.activeId) {
         const conv = state.conversations.find((c) => c.id === conversationId);
         if (conv) setActiveHeader(conv.title, true);
+        refreshFolderChip();
     }
 }
 
+function folderName(path) {
+    if (!path) return "-";
+    const parts = String(path).split("/").filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : "/";
+}
+
+function activeConversation() {
+    return state.conversations.find((c) => c.id === state.activeId) || null;
+}
+
+function refreshFolderChip() {
+    const conv = activeConversation();
+    const path = conv ? conv.workspace : state.pendingWorkspace || state.defaultWorkspace;
+    el.folderChipText.textContent = folderName(path || "");
+    el.folderChip.title = path || tr("folder_chip_title");
+}
+
+async function loadFolderDefaults() {
+    try {
+        const data = await api("/api/settings");
+        state.defaultWorkspace = data.workspace || "";
+        refreshFolderChip();
+    } catch {
+        return;
+    }
+}
+
+function renderFolderShortcuts(shortcuts) {
+    el.folderShortcuts.innerHTML = "";
+    for (const item of shortcuts || []) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "folder-shortcut";
+        button.title = item.path;
+        const icon = document.createElement("i");
+        icon.className = "bi bi-folder2";
+        icon.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.textContent = item.name;
+        button.append(icon, label);
+        button.addEventListener("click", () => loadFolders(item.path));
+        el.folderShortcuts.append(button);
+    }
+}
+
+function renderFolderList(dirs) {
+    el.folderList.innerHTML = "";
+    if (!dirs.length) {
+        const empty = document.createElement("p");
+        empty.className = "folder-empty";
+        empty.textContent = tr("folder_empty");
+        el.folderList.append(empty);
+        return;
+    }
+    for (const dir of dirs) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "folder-item";
+        const icon = document.createElement("i");
+        icon.className = "bi bi-folder";
+        icon.setAttribute("aria-hidden", "true");
+        const name = document.createElement("span");
+        name.dir = "ltr";
+        name.textContent = dir.name;
+        button.append(icon, name);
+        button.addEventListener("click", () => loadFolders(dir.path));
+        el.folderList.append(button);
+    }
+}
+
+async function loadFolders(path) {
+    el.folderList.innerHTML = `<p class="folder-empty">${tr("folder_loading")}</p>`;
+    try {
+        const data = await api(`/api/folders?path=${encodeURIComponent(path || "")}`);
+        state.folderCurrent = data.path;
+        el.folderPathInput.value = data.path;
+        el.folderUp.disabled = !data.parent;
+        el.folderUp.dataset.parent = data.parent || "";
+        el.folderSelectBtn.disabled = false;
+        renderFolderShortcuts(data.shortcuts);
+        renderFolderList(data.dirs);
+    } catch (err) {
+        el.folderList.innerHTML = "";
+        toast(err.message, "error");
+    }
+}
+
+function openFolderPicker(target) {
+    state.folderTarget = target;
+    const conv = activeConversation();
+    let start = "";
+    if (target === "settings") start = el.workspacePath.value.trim();
+    else if (conv) start = conv.workspace || "";
+    else start = state.pendingWorkspace || state.defaultWorkspace || "";
+    showDrawer(el.foldersDrawer, el.foldersClose);
+    loadFolders(start);
+}
+
+async function selectFolder() {
+    const path = state.folderCurrent;
+    if (!path) return;
+    if (state.folderTarget === "settings") {
+        el.workspacePath.value = path;
+        closeDrawers();
+        toast(path, "success", tr("workspace"));
+        return;
+    }
+    if (state.activeId) {
+        try {
+            const updated = await api(`/api/conversations/${state.activeId}`, {
+                method: "PATCH",
+                body: JSON.stringify({ workspace: path }),
+            });
+            const conv = state.conversations.find((c) => c.id === updated.id);
+            if (conv) conv.workspace = updated.workspace;
+            refreshFolderChip();
+            closeDrawers();
+            toast(tr("folder_changed"), "success");
+        } catch (err) {
+            toast(err.message, "error");
+        }
+        return;
+    }
+    state.pendingWorkspace = path;
+    refreshFolderChip();
+    closeDrawers();
+    toast(tr("folder_next", { path }), "success");
+}
+
 function showDrawer(drawer, focusTarget) {
-    for (const item of [el.statsDrawer, el.settingsDrawer]) {
+    for (const item of [el.statsDrawer, el.settingsDrawer, el.foldersDrawer]) {
         if (item === drawer) continue;
         item.classList.remove("is-open");
         item.setAttribute("aria-hidden", "true");
@@ -623,7 +794,7 @@ function showDrawer(drawer, focusTarget) {
 }
 
 function closeDrawers() {
-    for (const item of [el.statsDrawer, el.settingsDrawer]) {
+    for (const item of [el.statsDrawer, el.settingsDrawer, el.foldersDrawer]) {
         item.classList.remove("is-open");
         item.setAttribute("aria-hidden", "true");
     }
@@ -690,6 +861,8 @@ async function saveSettings(event) {
         el.apiKey.value = saved.api_key || "";
         el.modelName.value = saved.model || "";
         el.workspacePath.value = saved.workspace || "";
+        state.defaultWorkspace = saved.workspace || "";
+        refreshFolderChip();
         updateModelState(saved.base_url && saved.model ? saved.model : "");
         toast(tr("settings_saved"), "success");
     } catch (err) {
@@ -820,8 +993,10 @@ function connectSocket() {
         if (is_new_conversation) {
             if (state.activeId) socket.emit("leave", { conversation_id: state.activeId });
             state.activeId = conversation.id;
+            state.pendingWorkspace = null;
             socket.emit("join", { conversation_id: conversation.id });
         }
+        refreshFolderChip();
         setActiveHeader(conversation.title, true);
         appendUserMessage(message);
         const typing = createTypingNode();
@@ -895,6 +1070,32 @@ function bindEvents() {
     el.settingsClose.addEventListener("click", closeSettings);
     el.settingsForm.addEventListener("submit", saveSettings);
     el.loadModelsBtn.addEventListener("click", loadModels);
+    el.chooseFolderBtn.addEventListener("click", () => openFolderPicker("settings"));
+    el.folderChip.addEventListener("click", () => {
+        if (el.settingsDrawer.classList.contains("is-open")) return;
+        openFolderPicker("conversation");
+    });
+    el.foldersClose.addEventListener("click", closeDrawers);
+    el.folderSelectBtn.addEventListener("click", selectFolder);
+    el.folderUp.addEventListener("click", () => {
+        if (el.folderUp.dataset.parent) loadFolders(el.folderUp.dataset.parent);
+    });
+    el.folderPathInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            loadFolders(el.folderPathInput.value.trim());
+        }
+    });
+    el.thread.addEventListener("click", (event) => {
+        const button = event.target.closest(".md-copy");
+        if (!button) return;
+        const code = button.closest(".md-code")?.querySelector("code");
+        if (!code) return;
+        navigator.clipboard.writeText(code.textContent).then(
+            () => toast(tr("copy_code_done"), "success"),
+            () => toast(tr("copy_failed"), "warning")
+        );
+    });
 
     el.newChatBtn.addEventListener("click", startNewConversation);
     el.renameBtn.addEventListener("click", startRename);
@@ -914,7 +1115,11 @@ function bindEvents() {
         const tag = (e.target.tagName || "").toLowerCase();
         const typing = tag === "input" || tag === "textarea" || e.target.isContentEditable;
         if (e.key === "Escape") {
-            if (el.statsDrawer.classList.contains("is-open") || el.settingsDrawer.classList.contains("is-open")) closeDrawers();
+            if (
+                el.statsDrawer.classList.contains("is-open") ||
+                el.settingsDrawer.classList.contains("is-open") ||
+                el.foldersDrawer.classList.contains("is-open")
+            ) closeDrawers();
             else if (el.sidebar.classList.contains("is-open")) setSidebar(false);
         }
         if ((e.key === "n" || e.key === "N") && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -940,6 +1145,7 @@ function init() {
     bindEvents();
     connectSocket();
     loadConversations();
+    loadFolderDefaults();
     updateSendState();
     autoGrow();
 }
