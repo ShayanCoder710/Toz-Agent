@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
 import os
-import re
 from datetime import datetime, timedelta, timezone
-from functools import wraps
 from pathlib import Path
 
 from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
 from flask_socketio import SocketIO, emit, join_room, leave_room
 from flask_sqlalchemy import SQLAlchemy
-from werkzeug.security import check_password_hash, generate_password_hash
 
 import config
 from agent import run_agent
@@ -25,7 +22,7 @@ app.config.from_object(config)
 db = SQLAlchemy(app)
 socketio = SocketIO(app, async_mode="threading")
 
-USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,32}$")
+LOCAL_USER_ID = 1
 DEFAULT_TITLES = {"گفتگوی تازه", "New conversation"}
 
 
@@ -170,32 +167,26 @@ def model_status(user_id):
     }
 
 
-def login_required(view):
-    @wraps(view)
-    def wrapped(*args, **kwargs):
-        if g.user is None:
-            return redirect(url_for("login", next=request.path))
-        return view(*args, **kwargs)
-
-    return wrapped
-
-
-def api_login_required(view):
-    @wraps(view)
-    def wrapped(*args, **kwargs):
-        if g.user is None:
-            return jsonify({"error": t("err_login_required")}), 401
-        return view(*args, **kwargs)
-
-    return wrapped
+def ensure_local_user():
+    user = db.session.get(User, LOCAL_USER_ID)
+    if user is None:
+        user = User(
+            id=LOCAL_USER_ID,
+            first_name="Local",
+            last_name="User",
+            username="local",
+            password_hash="",
+        )
+        db.session.add(user)
+        db.session.commit()
+    return user
 
 
 @app.before_request
 def load_context():
-    uid = session.get("user_id")
-    g.user = db.session.get(User, uid) if uid else None
-    if g.user is not None and "lang" not in session and "toz_lang" not in request.cookies:
-        row = db.session.get(UserSettings, g.user.id)
+    g.user = ensure_local_user()
+    if "lang" not in session and "toz_lang" not in request.cookies:
+        row = db.session.get(UserSettings, LOCAL_USER_ID)
         if row is not None and row.language in TRANSLATIONS:
             session["lang"] = row.language
     g.lang = get_lang()
@@ -224,109 +215,24 @@ def set_language(code):
     return response
 
 
-@app.route("/register", methods=["GET", "POST"])
-def register():
-    if g.user is not None:
-        return redirect(url_for("index"))
-    error = None
-    values = {"first_name": "", "last_name": "", "username": ""}
-    if request.method == "POST":
-        first_name = (request.form.get("first_name") or "").strip()
-        last_name = (request.form.get("last_name") or "").strip()
-        username = (request.form.get("username") or "").strip()
-        password = request.form.get("password") or ""
-        confirm = request.form.get("confirm_password") or ""
-        values = {"first_name": first_name, "last_name": last_name, "username": username}
-        existing = (
-            User.query.filter(db.func.lower(User.username) == username.lower()).first()
-            if username
-            else None
-        )
-        if not first_name or not last_name or not username or not password or not confirm:
-            error = t("err_fill_all")
-        elif not USERNAME_RE.match(username):
-            error = t("err_invalid_username")
-        elif len(password) < 6:
-            error = t("err_password_short")
-        elif password != confirm:
-            error = t("err_password_mismatch")
-        elif existing is not None:
-            error = t("err_username_taken")
-        else:
-            user = User(
-                first_name=first_name[:60],
-                last_name=last_name[:60],
-                username=username,
-                password_hash=generate_password_hash(password),
-            )
-            db.session.add(user)
-            db.session.commit()
-            lang = g.lang
-            session.clear()
-            session["user_id"] = user.id
-            session["lang"] = lang
-            return redirect(url_for("index"))
-    return render_template("auth.html", mode="register", error=error, values=values)
-
-
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    if g.user is not None:
-        return redirect(url_for("index"))
-    error = None
-    username_value = ""
-    if request.method == "POST":
-        username_value = (request.form.get("username") or "").strip()
-        password = request.form.get("password") or ""
-        user = (
-            User.query.filter(db.func.lower(User.username) == username_value.lower()).first()
-            if username_value
-            else None
-        )
-        if not username_value or not password:
-            error = t("err_fill_all")
-        elif user is None or not check_password_hash(user.password_hash, password):
-            error = t("err_invalid_credentials")
-        else:
-            lang = g.lang
-            session.clear()
-            session["user_id"] = user.id
-            session["lang"] = lang
-            target = safe_next_path(request.args.get("next")) or url_for("index")
-            return redirect(target)
-    return render_template("auth.html", mode="login", error=error, values={"username": username_value})
-
-
-@app.post("/logout")
-def logout():
-    lang = g.lang
-    session.clear()
-    session["lang"] = lang
-    return redirect(url_for("login"))
-
-
 @app.get("/")
-@login_required
 def index():
     return render_template(
         "index.html",
-        model=model_status(g.user.id),
-        user=g.user,
+        model=model_status(LOCAL_USER_ID),
         js_i18n=TRANSLATIONS[g.lang],
     )
 
 
 @app.get("/api/settings")
-@api_login_required
 def get_settings():
-    return jsonify(load_settings(g.user.id))
+    return jsonify(load_settings(LOCAL_USER_ID))
 
 
 @app.put("/api/settings")
-@api_login_required
 def update_settings():
     payload = request.get_json(silent=True) or {}
-    current = load_settings(g.user.id)
+    current = load_settings(LOCAL_USER_ID)
     base_url = normalize_base_url(payload.get("base_url", current["base_url"]))
     api_key = str(payload.get("api_key", current["api_key"]) or "").strip()
     model = str(payload.get("model", current["model"]) or "").strip()[:200]
@@ -337,7 +243,7 @@ def update_settings():
     if not os.path.isdir(workspace):
         return jsonify({"error": t("workspace_invalid")}), 400
     saved = save_settings(
-        g.user.id,
+        LOCAL_USER_ID,
         {
             "base_url": base_url,
             "api_key": api_key,
@@ -349,10 +255,9 @@ def update_settings():
 
 
 @app.post("/api/models")
-@api_login_required
 def list_models():
     payload = request.get_json(silent=True) or {}
-    current = load_settings(g.user.id)
+    current = load_settings(LOCAL_USER_ID)
     base_url = normalize_base_url(payload.get("base_url") or current["base_url"])
     api_key = payload.get("api_key")
     if api_key is None or api_key == "":
@@ -369,10 +274,9 @@ def list_models():
 
 
 @app.get("/api/conversations")
-@api_login_required
 def list_conversations():
     rows = (
-        Conversation.query.filter_by(user_id=g.user.id)
+        Conversation.query.filter_by(user_id=LOCAL_USER_ID)
         .order_by(Conversation.updated_at.desc())
         .all()
     )
@@ -380,22 +284,20 @@ def list_conversations():
 
 
 @app.post("/api/conversations")
-@api_login_required
 def create_conversation():
     payload = request.get_json(silent=True) or {}
     title = (payload.get("title") or "").strip()[:120] or t("new_conversation")
-    conv = Conversation(user_id=g.user.id, title=title)
+    conv = Conversation(user_id=LOCAL_USER_ID, title=title)
     db.session.add(conv)
     db.session.commit()
     return jsonify(conv.to_dict(with_count=True)), 201
 
 
 def owned_conversation(conversation_id):
-    return Conversation.query.filter_by(id=conversation_id, user_id=g.user.id).first()
+    return Conversation.query.filter_by(id=conversation_id, user_id=LOCAL_USER_ID).first()
 
 
 @app.get("/api/conversations/<int:conversation_id>")
-@api_login_required
 def get_conversation(conversation_id):
     conv = owned_conversation(conversation_id)
     if conv is None:
@@ -409,7 +311,6 @@ def get_conversation(conversation_id):
 
 
 @app.patch("/api/conversations/<int:conversation_id>")
-@api_login_required
 def rename_conversation(conversation_id):
     conv = owned_conversation(conversation_id)
     if conv is None:
@@ -424,7 +325,6 @@ def rename_conversation(conversation_id):
 
 
 @app.delete("/api/conversations/<int:conversation_id>")
-@api_login_required
 def delete_conversation(conversation_id):
     conv = owned_conversation(conversation_id)
     if conv is None:
@@ -469,9 +369,8 @@ def user_stats(user_id):
 
 
 @app.get("/api/stats")
-@api_login_required
 def stats():
-    return jsonify(user_stats(g.user.id))
+    return jsonify(user_stats(LOCAL_USER_ID))
 
 
 def generate_title(text, fallback):
@@ -690,18 +589,13 @@ def stream_command(conversation_id, name, arg, lang, user_id, keep_message_id):
 
 @socketio.on("connect")
 def handle_connect():
-    uid = session.get("user_id")
-    if not uid:
-        return False
     with app.app_context():
-        emit("server_ready", {"model": model_status(uid)})
+        emit("server_ready", {"model": model_status(LOCAL_USER_ID)})
 
 
 @socketio.on("join")
 def handle_join(data):
-    uid = session.get("user_id")
-    if not uid:
-        return
+    uid = LOCAL_USER_ID
     try:
         conversation_id = int((data or {}).get("conversation_id"))
     except (TypeError, ValueError):
@@ -724,10 +618,7 @@ def handle_send_message(data):
     data = data if isinstance(data, dict) else {}
     raw_content = data.get("content")
     content = raw_content.strip() if isinstance(raw_content, str) else ""
-    uid = session.get("user_id")
-    if not uid:
-        emit("error_message", {"message": t("err_login_required")})
-        return
+    uid = LOCAL_USER_ID
     if not content:
         emit("error_message", {"message": t("empty_message")})
         return
@@ -783,6 +674,7 @@ def handle_send_message(data):
 
 with app.app_context():
     db.create_all()
+    ensure_local_user()
 
 
 if __name__ == "__main__":

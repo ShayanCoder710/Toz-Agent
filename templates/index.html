@@ -67,14 +67,6 @@
                         <span>{{ switch_label }}</span>
                     </a>
                 </div>
-                <div class="user-card">
-                    <span class="user-name">{{ user.full_name }}</span>
-                    <form method="post" action="{{ url_for('logout') }}">
-                        <button type="submit" class="icon-btn" aria-label="{{ t('logout') }}" title="{{ t('logout') }}">
-                            <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
-                        </button>
-                    </form>
-                </div>
             </div>
         </aside>
 
@@ -96,7 +88,7 @@
 
             <section class="messages" id="messages" aria-label="{{ t('stat_messages') }}">
                 <div class="empty" id="emptyState">
-                    <h2 class="empty-greeting">{{ t('greeting', name=user.first_name) }}</h2>
+                    <h2 class="empty-greeting">{{ t('greeting') }}</h2>
                 </div>
                 <div class="thread" id="thread"></div>
             </section>
