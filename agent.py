@@ -67,7 +67,30 @@ def image_message(attachments):
     return {"role": "user", "content": parts}
 
 
-def run_agent(settings, history, lang, emit):
+def message_chars(messages):
+    total = 0
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, str):
+            total += len(content)
+        elif isinstance(content, list):
+            for part in content:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text":
+                    total += len(str(part.get("text") or ""))
+                elif part.get("type") == "image_url":
+                    total += 256
+        for call in message.get("tool_calls") or []:
+            total += len(str(call))
+    return total
+
+
+def run_agent(settings, history, lang, emit, usage=None):
+    if usage is None:
+        usage = {}
+    usage.setdefault("prompt_tokens", 0)
+    usage.setdefault("completion_tokens", 0)
     root = workspace_root(settings["workspace"])
     client = ModelClient(settings["base_url"], settings["api_key"], settings["model"])
     messages = [
@@ -84,10 +107,15 @@ def run_agent(settings, history, lang, emit):
     for _ in range(config.MAX_TOOL_ROUNDS):
         text_parts = []
         calls = {}
+        got_usage = False
         for kind, value in client.stream_chat(messages, TOOL_SPECS):
             if kind == "text":
                 text_parts.append(value)
                 emit({"type": "text", "delta": value})
+            elif kind == "usage":
+                got_usage = True
+                usage["prompt_tokens"] += value["prompt_tokens"]
+                usage["completion_tokens"] += value["completion_tokens"]
             elif kind == "tool":
                 index = value.get("index", len(calls))
                 entry = calls.setdefault(
@@ -101,6 +129,13 @@ def run_agent(settings, history, lang, emit):
                     entry["function"]["name"] += function["name"]
                 if function.get("arguments"):
                     entry["function"]["arguments"] += function["arguments"]
+
+        if not got_usage:
+            reply_chars = len("".join(text_parts)) + sum(
+                len(entry["function"]["arguments"]) for entry in calls.values()
+            )
+            usage["prompt_tokens"] += max(1, message_chars(messages) // 4)
+            usage["completion_tokens"] += reply_chars // 4 if reply_chars else 0
 
         if not calls:
             return "".join(text_parts)

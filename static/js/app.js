@@ -28,6 +28,7 @@ const el = {
     statConversations: $("#statConversations"),
     statMessages: $("#statMessages"),
     statReplies: $("#statReplies"),
+    statTokens: $("#statTokens"),
     statsChart: $("#statsChart"),
     settingsBtn: $("#settingsBtn"),
     settingsDrawer: $("#settingsDrawer"),
@@ -808,6 +809,7 @@ async function openStats() {
         el.statConversations.textContent = fa(data.conversations);
         el.statMessages.textContent = fa(data.messages);
         el.statReplies.textContent = fa(data.assistant_messages);
+        el.statTokens.textContent = fa(data.tokens_today);
         renderChart(data.days);
     } catch (err) {
         toast(err.message, "error");
@@ -943,6 +945,10 @@ function renderChart(days) {
                     bodyFont: { family: chartFont },
                     callbacks: {
                         label: (ctx) => tr("message_unit", { count: fa(ctx.parsed.y) }),
+                        afterLabel: (ctx) =>
+                            tr("chart_tooltip_tokens", {
+                                count: fa(days[ctx.dataIndex]?.tokens || 0),
+                            }),
                     },
                 },
             },

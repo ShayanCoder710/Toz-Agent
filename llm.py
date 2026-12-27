@@ -116,7 +116,12 @@ class ModelClient:
     def stream_chat(self, messages, tools=None):
         if not self.model:
             raise ModelError("model name is missing")
-        payload = {"model": self.model, "messages": messages, "stream": True}
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
         if tools:
             payload["tools"] = tools
         attempts = self.attempts
@@ -143,10 +148,18 @@ class ModelClient:
                                 error.get("message") if isinstance(error, dict) else error
                             )
                             raise ModelError(str(message))
-                        got_data = True
+                        usage = data.get("usage")
+                        if isinstance(usage, dict) and (
+                            usage.get("prompt_tokens") or usage.get("completion_tokens")
+                        ):
+                            yield "usage", {
+                                "prompt_tokens": int(usage.get("prompt_tokens") or 0),
+                                "completion_tokens": int(usage.get("completion_tokens") or 0),
+                            }
                         choices = data.get("choices") or []
                         if not choices:
                             continue
+                        got_data = True
                         delta = choices[0].get("delta") or {}
                         content = delta.get("content")
                         if isinstance(content, str) and content:
@@ -157,7 +170,12 @@ class ModelClient:
                 if got_data:
                     return
                 reason = "the server closed the stream before sending any data"
-            except ModelError:
+            except ModelError as exc:
+                if (
+                    "stream_options" in str(exc).lower()
+                    and payload.pop("stream_options", None) is not None
+                ):
+                    continue
                 raise
             except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
                 reason = connection_error_text(exc)

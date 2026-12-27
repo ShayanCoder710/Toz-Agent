@@ -104,6 +104,8 @@ class Message(db.Model):
     )
     role = db.Column(db.String(16), nullable=False)
     content = db.Column(db.Text, nullable=False, default="")
+    prompt_tokens = db.Column(db.Integer, nullable=False, default=0)
+    completion_tokens = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     conversation = db.relationship("Conversation", back_populates="messages")
 
@@ -113,6 +115,8 @@ class Message(db.Model):
             "conversation_id": self.conversation_id,
             "role": self.role,
             "content": self.content,
+            "prompt_tokens": self.prompt_tokens or 0,
+            "completion_tokens": self.completion_tokens or 0,
             "created_at": iso(self.created_at),
         }
 
@@ -410,6 +414,7 @@ def user_stats(user_id):
         .all()
     )
     buckets = {day.isoformat(): 0 for day in days}
+    token_buckets = {day.isoformat(): 0 for day in days}
     for msg in messages:
         created = msg.created_at
         if created.tzinfo is None:
@@ -417,19 +422,27 @@ def user_stats(user_id):
         key = created.date().isoformat()
         if key in buckets:
             buckets[key] += 1
+            token_buckets[key] += (msg.prompt_tokens or 0) + (msg.completion_tokens or 0)
     assistant_count = (
         Message.query.join(Conversation)
         .filter(Conversation.user_id == user_id, Message.role == "assistant")
         .count()
     )
+    today_key = today.isoformat()
     return {
         "conversations": Conversation.query.filter_by(user_id=user_id).count(),
         "messages": Message.query.join(Conversation)
         .filter(Conversation.user_id == user_id)
         .count(),
         "assistant_messages": assistant_count,
+        "tokens_today": token_buckets.get(today_key, 0),
         "days": [
-            {"date": day.isoformat(), "count": buckets[day.isoformat()]} for day in days
+            {
+                "date": day.isoformat(),
+                "count": buckets[day.isoformat()],
+                "tokens": token_buckets[day.isoformat()],
+            }
+            for day in days
         ],
     }
 
@@ -498,9 +511,15 @@ def emit_stream(room, conversation_id, event):
         )
 
 
-def store_reply(conversation_id, role, content):
+def store_reply(conversation_id, role, content, prompt_tokens=0, completion_tokens=0):
     with app.app_context():
-        message = Message(conversation_id=conversation_id, role=role, content=content)
+        message = Message(
+            conversation_id=conversation_id,
+            role=role,
+            content=content,
+            prompt_tokens=max(0, int(prompt_tokens or 0)),
+            completion_tokens=max(0, int(completion_tokens or 0)),
+        )
         db.session.add(message)
         conversation = db.session.get(Conversation, conversation_id)
         if conversation is not None:
@@ -525,11 +544,12 @@ def stream_reply(conversation_id, history, lang, user_id):
         if conv is not None:
             settings = {**settings, "workspace": conversation_workspace(conv)}
 
+    usage = {"prompt_tokens": 0, "completion_tokens": 0}
     try:
         if not settings["base_url"] or not settings["model"]:
             emit_event({"type": "text", "delta": translate(lang, "model_not_configured")})
         else:
-            run_agent(settings, history, lang, emit_event)
+            run_agent(settings, history, lang, emit_event, usage)
     except ModelError as exc:
         separator = "\n\n" if pieces else ""
         emit_event(
@@ -547,7 +567,13 @@ def stream_reply(conversation_id, history, lang, user_id):
         full = translate(lang, "model_error")
         emit_event({"type": "text", "delta": full})
 
-    payload = store_reply(conversation_id, "assistant", full)
+    payload = store_reply(
+        conversation_id,
+        "assistant",
+        full,
+        usage["prompt_tokens"],
+        usage["completion_tokens"],
+    )
     socketio.emit(
         "stream_end",
         {"conversation_id": conversation_id, "message": payload},
@@ -767,11 +793,22 @@ def handle_send_message(data):
 
 
 def ensure_schema():
-    columns = {col["name"] for col in sa_inspect(db.engine).get_columns("conversations")}
-    if "workspace" not in columns:
+    inspector = sa_inspect(db.engine)
+    conversation_columns = {col["name"] for col in inspector.get_columns("conversations")}
+    if "workspace" not in conversation_columns:
         with db.engine.begin() as connection:
             connection.execute(
                 text("ALTER TABLE conversations ADD COLUMN workspace VARCHAR(1000) NOT NULL DEFAULT ''")
+            )
+    message_columns = {col["name"] for col in inspector.get_columns("messages")}
+    with db.engine.begin() as connection:
+        if "prompt_tokens" not in message_columns:
+            connection.execute(
+                text("ALTER TABLE messages ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0")
+            )
+        if "completion_tokens" not in message_columns:
+            connection.execute(
+                text("ALTER TABLE messages ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0")
             )
 
 

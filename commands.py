@@ -104,6 +104,7 @@ def cmd_stats(arg, ctx):
         ctx["t"]("cmd_stats_conversations", count=data["conversations"]),
         ctx["t"]("cmd_stats_messages", count=data["messages"]),
         ctx["t"]("cmd_stats_replies", count=data["assistant_messages"]),
+        ctx["t"]("cmd_stats_tokens", count=data["tokens_today"]),
     ]
     return "\n".join(lines)
 
