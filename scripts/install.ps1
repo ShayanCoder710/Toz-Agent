@@ -29,7 +29,14 @@ if (Test-Path (Join-Path $dir ".git")) {
 Set-Location $dir
 & $python -m venv .venv
 & ".\.venv\Scripts\python.exe" -m pip install --upgrade pip
+if ($LASTEXITCODE -ne 0) {
+    & ".\.venv\Scripts\python.exe" -m pip install --index-url https://pypi.org/simple --upgrade pip
+}
 & ".\.venv\Scripts\python.exe" -m pip install -r requirements.txt
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "The configured package index failed. Trying pypi.org..."
+    & ".\.venv\Scripts\python.exe" -m pip install --index-url https://pypi.org/simple -r requirements.txt
+}
 
 $bin = Join-Path $env:USERPROFILE "bin"
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
