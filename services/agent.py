@@ -196,7 +196,9 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
         text_parts = []
         calls = {}
         got_usage = False
-        for kind, value in client.stream_chat(messages, TOOL_SPECS):
+        for kind, value in client.stream_chat(messages, TOOL_SPECS, cancel_check=hooks.get("is_cancelled")):
+            if hooks.get("is_cancelled", lambda: False)():
+                raise CancelledError
             if kind == "text":
                 text_parts.append(value)
                 emit({"type": "text", "delta": value})
@@ -225,6 +227,8 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
             usage["prompt_tokens"] += max(1, message_chars(messages) // 4)
             usage["completion_tokens"] += reply_chars // 4 if reply_chars else 0
 
+        if hooks.get("is_cancelled", lambda: False)():
+            raise CancelledError
         if not calls:
             return "".join(text_parts)
 
@@ -314,6 +318,8 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
                 prune_old_images(messages, keep=1)
                 messages.append(image_message(attachments))
 
+        if hooks.get("is_cancelled", lambda: False)():
+            raise CancelledError
         compact_old_tool_outputs(messages)
 
     messages.append(
@@ -327,7 +333,9 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
     )
     final_parts = []
     try:
-        for kind, value in client.stream_chat(messages, None):
+        for kind, value in client.stream_chat(messages, None, cancel_check=hooks.get("is_cancelled")):
+            if hooks.get("is_cancelled", lambda: False)():
+                raise CancelledError
             if kind == "text":
                 final_parts.append(value)
                 emit({"type": "text", "delta": value})

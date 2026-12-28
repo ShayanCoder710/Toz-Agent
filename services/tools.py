@@ -516,28 +516,71 @@ def shell_command(command):
     return ["bash", "-lc", command]
 
 
-def tool_run_command(root, args):
+def tool_run_command(root, args, session=None):
     command = str(args.get("command") or "").strip()
     if not command:
         raise ToolError("command is required")
     timeout = max(1, min(to_int(args.get("timeout"), 60), config.TOOL_TIMEOUT))
-    try:
-        proc = subprocess.run(
-            shell_command(command),
-            cwd=str(root),
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired as exc:
-        partial = exc.stdout if isinstance(exc.stdout, str) else ""
+    hooks = {}
+    if isinstance(session, dict):
+        hooks = session.get("hooks") or {}
+    is_cancelled = hooks.get("is_cancelled") if callable(hooks.get("is_cancelled")) else (lambda: False)
+    proc = subprocess.Popen(
+        shell_command(command),
+        cwd=str(root),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+    )
+    start = time.time()
+    cancelled = False
+    timed_out = False
+    while proc.poll() is None:
+        if is_cancelled():
+            cancelled = True
+            break
+        if time.time() - start >= timeout:
+            timed_out = True
+            break
+        time.sleep(0.2)
+    if cancelled:
+        try:
+            proc.terminate()
+            proc.wait(timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            try:
+                proc.kill()
+                proc.wait(timeout=5)
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+        stdout = ""
+        stderr = ""
+        try:
+            stdout, stderr = proc.communicate(timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        partial = stdout if isinstance(stdout, str) else ""
+        raise ToolError(f"command cancelled by user\n{partial[:2000]}")
+    if timed_out:
+        try:
+            proc.kill()
+            proc.wait(timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        stdout = ""
+        try:
+            stdout, _ = proc.communicate(timeout=5)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        partial = stdout if isinstance(stdout, str) else ""
         raise ToolError(f"command timed out after {timeout}s\n{partial[:2000]}")
+    stdout, stderr = proc.communicate()
     parts = []
-    if proc.stdout and proc.stdout.strip():
-        parts.append(proc.stdout.rstrip())
-    if proc.stderr and proc.stderr.strip():
-        parts.append("[stderr]\n" + proc.stderr.rstrip())
+    if stdout and stdout.strip():
+        parts.append(stdout.rstrip())
+    if stderr and stderr.strip():
+        parts.append("[stderr]\n" + stderr.rstrip())
     parts.append(f"[exit code {proc.returncode}]")
     return "\n".join(parts)
 
@@ -1405,7 +1448,10 @@ def execute_tool(root, name, arguments, session=None):
         return False, f"error: unknown tool {name}", [], "", []
     try:
         if handler is not None:
-            result = handler(root, args)
+            try:
+                result = handler(root, args, session)
+            except TypeError:
+                result = handler(root, args)
         else:
             result = session_handler(root, args, session)
         if isinstance(result, dict):

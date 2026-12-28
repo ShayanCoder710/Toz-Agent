@@ -126,7 +126,7 @@ class ModelClient:
                 )
         return "".join(parts).strip()
 
-    def stream_chat(self, messages, tools=None):
+    def stream_chat(self, messages, tools=None, cancel_check=None):
         if not self.model:
             raise ModelError("model name is missing")
         efforts = [""]
@@ -138,7 +138,7 @@ class ModelClient:
         last_error = None
         for effort in efforts:
             try:
-                yield from self._stream_chat_once(messages, tools, effort)
+                yield from self._stream_chat_once(messages, tools, effort, cancel_check=cancel_check)
                 return
             except ModelError as exc:
                 message = str(exc).lower()
@@ -150,7 +150,7 @@ class ModelClient:
         if last_error is not None:
             raise last_error
 
-    def _stream_chat_once(self, messages, tools, effort):
+    def _stream_chat_once(self, messages, tools, effort, cancel_check=None):
         payload = {
             "model": self.model,
             "messages": messages,
@@ -167,6 +167,8 @@ class ModelClient:
             try:
                 with self._open("/chat/completions", payload) as response:
                     for raw in response:
+                        if cancel_check is not None and cancel_check():
+                            return
                         line = raw.decode("utf-8", "replace").strip()
                         if not line.startswith("data:"):
                             continue
