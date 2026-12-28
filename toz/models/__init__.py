@@ -1,0 +1,155 @@
+import json
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .. import config
+from ..database import db
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+def iso(value):
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.isoformat()
+
+
+def parse_attachments(raw):
+    try:
+        items = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, dict) and item.get("file")]
+
+
+def conversation_workspace(conv):
+    path = (conv.workspace or "").strip() or config.DEFAULT_WORKSPACE
+    path = os.path.abspath(os.path.expanduser(path))
+    return path if os.path.isdir(path) else config.BASE_DIR
+
+
+class User(db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    first_name = db.Column(db.String(60), nullable=False)
+    last_name = db.Column(db.String(60), nullable=False)
+    username = db.Column(db.String(32), nullable=False, unique=True, index=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    conversations = db.relationship(
+        "Conversation", back_populates="user", cascade="all, delete-orphan"
+    )
+
+    @property
+    def full_name(self):
+        return f"{self.first_name} {self.last_name}"
+
+
+class UserSettings(db.Model):
+    __tablename__ = "user_settings"
+
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    base_url = db.Column(db.String(500), nullable=False, default="")
+    api_key = db.Column(db.String(500), nullable=False, default="")
+    model = db.Column(db.String(200), nullable=False, default="")
+    workspace = db.Column(db.String(1000), nullable=False, default="")
+    language = db.Column(db.String(8), nullable=False, default="")
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class Conversation(db.Model):
+    __tablename__ = "conversations"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title = db.Column(db.String(120), nullable=False, default="گفتگوی تازه")
+    workspace = db.Column(db.String(1000), nullable=False, default="")
+    todos = db.Column(db.Text, nullable=False, default="[]")
+    summary = db.Column(db.Text, nullable=False, default="")
+    summary_upto_id = db.Column(db.Integer, nullable=False, default=0)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    user = db.relationship("User", back_populates="conversations")
+    messages = db.relationship(
+        "Message",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by="Message.id",
+    )
+
+    def to_dict(self, with_count=False):
+        data = {
+            "id": self.id,
+            "title": self.title,
+            "workspace": conversation_workspace(self),
+            "created_at": iso(self.created_at),
+            "updated_at": iso(self.updated_at),
+        }
+        if with_count:
+            data["message_count"] = len(self.messages)
+        return data
+
+
+class Message(db.Model):
+    __tablename__ = "messages"
+
+    id = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(
+        db.Integer, db.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role = db.Column(db.String(16), nullable=False)
+    content = db.Column(db.Text, nullable=False, default="")
+    prompt_tokens = db.Column(db.Integer, nullable=False, default=0)
+    completion_tokens = db.Column(db.Integer, nullable=False, default=0)
+    attachments = db.Column(db.Text, nullable=False, default="[]")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    conversation = db.relationship("Conversation", back_populates="messages")
+
+    def attachment_list(self):
+        return parse_attachments(self.attachments)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "conversation_id": self.conversation_id,
+            "role": self.role,
+            "content": self.content,
+            "prompt_tokens": self.prompt_tokens or 0,
+            "completion_tokens": self.completion_tokens or 0,
+            "attachments": [
+                {**item, "url": "/api/" + item["file"]} for item in self.attachment_list()
+            ],
+            "created_at": iso(self.created_at),
+        }
+
+
+class QueuedPrompt(db.Model):
+    __tablename__ = "queued_prompts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(
+        db.Integer, db.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    content = db.Column(db.Text, nullable=False, default="")
+    language = db.Column(db.String(8), nullable=False, default="fa")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "conversation_id": self.conversation_id,
+            "content": self.content,
+            "created_at": iso(self.created_at),
+        }

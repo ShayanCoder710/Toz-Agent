@@ -18,13 +18,13 @@
 روی لینوکس یا macOS:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.sh | bash
 ```
 
 روی ویندوز (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.ps1 | iex
 ```
 
 پس از نصب، دستور `toz` را بزن و `http://127.0.0.1:7171` را باز کن.
