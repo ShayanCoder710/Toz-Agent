@@ -463,9 +463,6 @@ kbd {
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 34px 28px 16px;
-    background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
-    background-size: 24px 24px;
-    background-position: -12px -12px;
     scrollbar-width: thin;
     scrollbar-color: var(--line-strong) transparent;
 }
