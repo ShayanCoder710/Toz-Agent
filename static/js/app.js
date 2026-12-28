@@ -33,6 +33,9 @@ const el = {
     charCount: $("#charCount"),
     statsBtn: $("#statsBtn"),
     quitBtn: $("#quitBtn"),
+    quitConfirm: $("#quitConfirm"),
+    quitConfirmYes: $("#quitConfirmYes"),
+    quitConfirmNo: $("#quitConfirmNo"),
     shutdownScreen: $("#shutdownScreen"),
     statsDrawer: $("#statsDrawer"),
     statsClose: $("#statsClose"),
@@ -661,16 +664,32 @@ function startNewConversation() {
     el.input.focus();
 }
 
-async function quitApp() {
-    if (!el.quitBtn || !window.confirm(tr("quit_confirm"))) return;
+function openQuitConfirm() {
+    if (!el.quitConfirm) return;
+    el.quitConfirm.hidden = false;
+    if (el.quitConfirmNo) el.quitConfirmNo.focus();
+}
+
+function closeQuitConfirm() {
+    if (!el.quitConfirm) return;
+    el.quitConfirm.hidden = true;
+    if (el.quitBtn) el.quitBtn.focus();
+}
+
+async function confirmQuit() {
+    if (!el.quitBtn) return;
     el.quitBtn.disabled = true;
+    if (el.quitConfirmYes) el.quitConfirmYes.disabled = true;
     try {
         await api("/api/shutdown", { method: "POST", body: "{}" });
         if (socket) socket.disconnect();
+        if (el.quitConfirm) el.quitConfirm.hidden = true;
         el.shutdownScreen.hidden = false;
         document.title = tr("quit_done_title");
     } catch (err) {
         el.quitBtn.disabled = false;
+        if (el.quitConfirmYes) el.quitConfirmYes.disabled = false;
+        closeQuitConfirm();
         toast(err.message, "error");
     }
 }
@@ -2395,13 +2414,24 @@ function bindEvents() {
 
     el.statsBtn.addEventListener("click", openStats);
     el.statsClose.addEventListener("click", closeStats);
-    if (el.quitBtn) el.quitBtn.addEventListener("click", quitApp);
+    if (el.quitBtn) el.quitBtn.addEventListener("click", openQuitConfirm);
+    if (el.quitConfirmYes) el.quitConfirmYes.addEventListener("click", confirmQuit);
+    if (el.quitConfirmNo) el.quitConfirmNo.addEventListener("click", closeQuitConfirm);
+    if (el.quitConfirm) {
+        el.quitConfirm.addEventListener("click", (event) => {
+            if (event.target === el.quitConfirm) closeQuitConfirm();
+        });
+    }
     el.drawerScrim.addEventListener("click", closeDrawers);
 
     document.addEventListener("keydown", (e) => {
         const tag = (e.target.tagName || "").toLowerCase();
         const typing = tag === "input" || tag === "textarea" || e.target.isContentEditable;
         if (e.key === "Escape") {
+            if (el.quitConfirm && !el.quitConfirm.hidden) {
+                closeQuitConfirm();
+                return;
+            }
             if (el.effortMenu && !el.effortMenu.hidden) toggleEffortMenu(false);
             if (
                 el.statsDrawer.classList.contains("is-open") ||
