@@ -144,6 +144,10 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
         messages.append({"role": message["role"], "content": message["content"]})
 
     for _ in range(config.MAX_TOOL_ROUNDS):
+        drain = hooks.get("drain_inbox")
+        if drain is not None:
+            for extra in drain() or []:
+                messages.append({"role": "user", "content": extra})
         text_parts = []
         calls = {}
         got_usage = False

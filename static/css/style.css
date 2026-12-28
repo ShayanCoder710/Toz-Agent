@@ -1987,6 +1987,127 @@ html[dir="ltr"] .sidebar.is-open {
     border-color: var(--line-strong);
 }
 
+.queue-panel {
+    flex-shrink: 0;
+    width: 100%;
+    max-width: 808px;
+    margin: 0 auto;
+    padding: 0 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.queue-panel[hidden],
+.confirm-card[hidden] {
+    display: none;
+}
+
+.queue-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--muted);
+}
+
+.queue-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 190px;
+    overflow-y: auto;
+}
+
+.queue-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+
+.queue-text {
+    font-size: 13px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.queue-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.queue-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: var(--panel-2);
+    color: var(--text);
+    font-size: 11.5px;
+    line-height: 1.6;
+}
+
+.queue-action:hover {
+    border-color: var(--text);
+}
+
+.queue-action.is-danger:hover {
+    border-color: var(--muted);
+    color: var(--muted);
+}
+
+.queue-action.is-save {
+    background: var(--text);
+    color: var(--ink);
+    font-weight: 700;
+}
+
+.queue-edit {
+    width: 100%;
+    padding: 7px 9px;
+    resize: vertical;
+    background: var(--ink);
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    font-size: 13px;
+    line-height: 1.8;
+    color: var(--text);
+}
+
+.queue-edit:focus {
+    outline: none;
+    border-color: var(--text);
+}
+
+.confirm-card {
+    flex-shrink: 0;
+    width: calc(100% - 56px);
+    max-width: 752px;
+    margin: 0 auto 8px;
+}
+
+@media (max-width: 960px) {
+    .queue-panel {
+        padding: 0 16px;
+    }
+
+    .confirm-card {
+        width: calc(100% - 32px);
+    }
+}
+
 @media (max-width: 600px) {
     .folder-chip {
         max-width: 120px;

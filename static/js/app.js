@@ -18,6 +18,10 @@ const el = {
     messages: $("#messages"),
     emptyState: $("#emptyState"),
     composer: $("#composer"),
+    queuePanel: $("#queuePanel"),
+    queueCount: $("#queueCount"),
+    queueList: $("#queueList"),
+    busyConfirm: $("#busyConfirm"),
     input: $("#input"),
     sendBtn: $("#sendBtn"),
     charCount: $("#charCount"),
@@ -60,6 +64,7 @@ const state = {
     activeId: null,
     sending: false,
     streaming: false,
+    queue: [],
     streamBody: null,
     streamText: "",
     chart: null,
@@ -84,6 +89,7 @@ const COMMANDS = [
     { name: "/stats", key: "cmd_stats" },
     { name: "/lang", key: "cmd_lang" },
     { name: "/export", key: "cmd_export" },
+    { name: "/q", key: "cmd_q" },
 ];
 
 const fa = (value) => num(value);
@@ -299,7 +305,9 @@ async function copyText(text) {
 function appendUserMessage(message) {
     el.emptyState.hidden = true;
     const { article } = createMessageNode(message);
-    el.thread.append(article);
+    const streaming = el.thread.querySelector(".is-streaming");
+    if (streaming) streaming.before(article);
+    else el.thread.append(article);
     scrollToBottom(true);
 }
 
@@ -324,6 +332,8 @@ async function openConversation(id) {
         if (known) known.workspace = data.conversation.workspace;
         refreshFolderChip();
         setActiveHeader(data.conversation.title, true);
+        state.queue = data.queue || [];
+        renderQueue();
         el.thread.innerHTML = "";
         if (data.messages.length === 0) {
             el.emptyState.hidden = false;
@@ -352,6 +362,9 @@ function startNewConversation() {
     }
     state.activeId = null;
     state.pendingWorkspace = null;
+    state.queue = [];
+    renderQueue();
+    el.busyConfirm.hidden = true;
     el.thread.innerHTML = "";
     el.emptyState.hidden = false;
     refreshFolderChip();
@@ -423,7 +436,7 @@ function startRename() {
 
 function updateSendState() {
     const hasText = el.input.value.trim().length > 0;
-    el.sendBtn.disabled = !hasText || state.streaming;
+    el.sendBtn.disabled = !hasText;
     const len = el.input.value.length;
     el.charCount.textContent = len > 3200 ? `${fa(len)} / ${fa(4000)}` : "";
 }
@@ -435,7 +448,16 @@ function autoGrow() {
 
 function sendMessage() {
     const content = el.input.value.trim();
-    if (!content || state.streaming) return;
+    if (!content) return;
+    const isQueue = content.startsWith("/q ") || content.startsWith("/q\n");
+    if (state.streaming && !isQueue) {
+        el.input.value = "";
+        hideCommandMenu();
+        autoGrow();
+        updateSendState();
+        showBusyConfirm(content);
+        return;
+    }
     el.input.value = "";
     hideCommandMenu();
     autoGrow();
@@ -444,6 +466,181 @@ function sendMessage() {
     const payload = { conversation_id: state.activeId, content };
     if (!state.activeId && state.pendingWorkspace) payload.workspace = state.pendingWorkspace;
     socket.emit("send_message", payload);
+}
+
+function showBusyConfirm(content) {
+    el.busyConfirm.innerHTML = "";
+    const title = document.createElement("div");
+    title.className = "ask-title";
+    title.innerHTML = '<i class="bi bi-hourglass-split" aria-hidden="true"></i>';
+    const label = document.createElement("span");
+    label.textContent = tr("busy_confirm_title");
+    title.append(label);
+    const text = document.createElement("p");
+    text.className = "ask-text";
+    text.dir = "auto";
+    text.textContent = content;
+    const note = document.createElement("p");
+    note.className = "ask-text";
+    note.textContent = tr("busy_confirm_text");
+    const actions = document.createElement("div");
+    actions.className = "ask-actions";
+    const now = document.createElement("button");
+    now.type = "button";
+    now.className = "ask-btn is-ok";
+    now.textContent = tr("busy_send_now");
+    const later = document.createElement("button");
+    later.type = "button";
+    later.className = "ask-btn";
+    later.textContent = tr("busy_queue");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ask-btn is-no";
+    cancel.textContent = tr("busy_cancel");
+    const hide = () => {
+        el.busyConfirm.hidden = true;
+        el.busyConfirm.innerHTML = "";
+    };
+    now.addEventListener("click", () => {
+        hide();
+        el.emptyState.hidden = true;
+        socket.emit("send_message", { conversation_id: state.activeId, content, urgent: true });
+        toast(tr("queue_sent_now"), "success");
+    });
+    later.addEventListener("click", () => {
+        hide();
+        el.emptyState.hidden = true;
+        socket.emit("send_message", { conversation_id: state.activeId, content });
+        toast(tr("queue_queued"), "info");
+    });
+    cancel.addEventListener("click", () => {
+        hide();
+        if (!el.input.value.trim()) {
+            el.input.value = content;
+            autoGrow();
+            updateSendState();
+        }
+        el.input.focus();
+    });
+    actions.append(now, later, cancel);
+    el.busyConfirm.append(title, text, note, actions);
+    el.busyConfirm.hidden = false;
+}
+
+function renderQueue() {
+    const items = state.queue || [];
+    el.queuePanel.hidden = items.length === 0;
+    el.queueCount.textContent = tr("queue_count", { count: fa(items.length) });
+    el.queueList.innerHTML = "";
+    for (const item of items) {
+        const li = document.createElement("li");
+        li.className = "queue-item";
+        li.dataset.id = item.id;
+        const text = document.createElement("div");
+        text.className = "queue-text";
+        text.dir = "auto";
+        text.textContent = item.content;
+        const actions = document.createElement("div");
+        actions.className = "queue-actions";
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "queue-action";
+        edit.setAttribute("aria-label", tr("queue_edit"));
+        edit.innerHTML = `<i class="bi bi-pencil" aria-hidden="true"></i><span>${tr("queue_edit")}</span>`;
+        edit.addEventListener("click", () => editQueueItem(li, item));
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "queue-action is-danger";
+        del.setAttribute("aria-label", tr("queue_delete"));
+        del.innerHTML = `<i class="bi bi-trash3" aria-hidden="true"></i><span>${tr("queue_delete")}</span>`;
+        del.addEventListener("click", () => deleteQueueItem(item.id));
+        actions.append(edit, del);
+        li.append(text, actions);
+        el.queueList.append(li);
+    }
+}
+
+function editQueueItem(li, item) {
+    li.innerHTML = "";
+    const area = document.createElement("textarea");
+    area.className = "queue-edit";
+    area.dir = "auto";
+    area.rows = 2;
+    area.maxLength = 4000;
+    area.value = item.content;
+    const actions = document.createElement("div");
+    actions.className = "queue-actions";
+    const save = document.createElement("button");
+    save.type = "button";
+    save.className = "queue-action is-save";
+    save.textContent = tr("queue_save");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "queue-action";
+    cancel.textContent = tr("queue_cancel");
+    const submit = async () => {
+        const content = area.value.trim();
+        if (!content) return;
+        save.disabled = true;
+        try {
+            const updated = await api(`/api/queue/${item.id}`, {
+                method: "PATCH",
+                body: JSON.stringify({ content }),
+            });
+            const entry = state.queue.find((q) => q.id === item.id);
+            if (entry) entry.content = updated.content;
+            renderQueue();
+            toast(tr("queue_saved"), "success");
+        } catch (err) {
+            save.disabled = false;
+            toast(err.message, "error");
+        }
+    };
+    const abort = () => renderQueue();
+    save.addEventListener("click", submit);
+    cancel.addEventListener("click", abort);
+    area.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+            event.preventDefault();
+            submit();
+        } else if (event.key === "Escape") {
+            abort();
+        }
+    });
+    actions.append(save, cancel);
+    li.append(area, actions);
+    area.focus();
+}
+
+async function deleteQueueItem(id) {
+    try {
+        await api(`/api/queue/${id}`, { method: "DELETE" });
+        state.queue = state.queue.filter((q) => q.id !== id);
+        renderQueue();
+        toast(tr("queue_deleted"), "success");
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+function handleQueueUpdated({ conversation_id, items, conversation, is_new_conversation }) {
+    if (is_new_conversation && conversation) {
+        if (state.activeId) socket.emit("leave", { conversation_id: state.activeId });
+        state.activeId = conversation.id;
+        state.pendingWorkspace = null;
+        socket.emit("join", { conversation_id: conversation.id });
+        const existing = state.conversations.find((c) => c.id === conversation.id);
+        if (existing) Object.assign(existing, conversation);
+        else state.conversations.unshift(conversation);
+        state.conversations.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+        setActiveHeader(conversation.title, true);
+        refreshFolderChip();
+        renderConversations();
+    } else if (conversation_id !== state.activeId) {
+        return;
+    }
+    state.queue = items || [];
+    renderQueue();
 }
 
 function commandMatches() {
@@ -478,7 +675,9 @@ function chooseCommand(index) {
 }
 
 function updateCommandMenu() {
-    const matches = state.streaming ? [] : commandMatches();
+    const matches = state.streaming
+        ? commandMatches().filter((cmd) => cmd.name === "/q")
+        : commandMatches();
     if (!matches.length) {
         hideCommandMenu();
         return;
@@ -1181,8 +1380,10 @@ function connectSocket() {
         refreshFolderChip();
         setActiveHeader(conversation.title, true);
         appendUserMessage(message);
-        const typing = createTypingNode();
-        el.thread.append(typing);
+        if (!state.streaming) {
+            const typing = createTypingNode();
+            el.thread.append(typing);
+        }
         scrollToBottom(true);
 
         const existing = state.conversations.find((c) => c.id === conversation.id);
@@ -1199,6 +1400,7 @@ function connectSocket() {
     socket.on("tool_end", handleToolEnd);
     socket.on("approval_request", handleApprovalRequest);
     socket.on("clarify_request", handleClarifyRequest);
+    socket.on("queue_updated", handleQueueUpdated);
 
     socket.on("error_message", ({ message }) => {
         const typing = el.thread.querySelector(".is-typing");

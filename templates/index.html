@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Variable.woff2', v='2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='6') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='7') }}">
 </head>
 <body>
     <a class="skip-link" href="#input">{{ t('skip_to_input') }}</a>
@@ -97,6 +97,16 @@
                 <div class="thread" id="thread"></div>
             </section>
 
+            <div class="queue-panel" id="queuePanel" hidden>
+                <p class="queue-head">
+                    <i class="bi bi-clock-history" aria-hidden="true"></i>
+                    <span id="queueCount"></span>
+                </p>
+                <ul class="queue-list" id="queueList"></ul>
+            </div>
+
+            <div class="ask-card confirm-card" id="busyConfirm" hidden></div>
+
             <form class="composer" id="composer" novalidate>
                 <div class="cmd-menu" id="cmdMenu" role="listbox" hidden></div>
                 <div class="composer-box">
@@ -112,6 +122,8 @@
                     <span><kbd>Shift</kbd> + <kbd>Enter</kbd> {{ t('shift_newline') }}</span>
                     <span class="dot-sep" aria-hidden="true"></span>
                     <span><kbd>/</kbd> {{ t('commands_hint') }}</span>
+                    <span class="dot-sep" aria-hidden="true"></span>
+                    <span><kbd>/q</kbd> {{ t('cmd_q') }}</span>
                     <span class="char-count" id="charCount" aria-live="off"></span>
                 </p>
             </form>
@@ -229,6 +241,6 @@
     <script>window.TOZ_LANG = {{ lang|tojson }}; window.TOZ_I18N = {{ js_i18n|tojson }};</script>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
-    <script type="module" src="{{ url_for('static', filename='js/app.js', v='6') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/app.js', v='7') }}"></script>
 </body>
 </html>

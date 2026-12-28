@@ -30,6 +30,11 @@ LOCAL_USER_ID = 1
 DEFAULT_TITLES = {"گفتگوی تازه", "New conversation"}
 PENDING = {}
 PENDING_LOCK = threading.Lock()
+INBOX = {}
+INBOX_LOCK = threading.Lock()
+RUNNING = set()
+CONV_LOCKS = {}
+CONV_LOCKS_LOCK = threading.Lock()
 
 
 def utcnow():
@@ -125,6 +130,26 @@ class Message(db.Model):
             "content": self.content,
             "prompt_tokens": self.prompt_tokens or 0,
             "completion_tokens": self.completion_tokens or 0,
+            "created_at": iso(self.created_at),
+        }
+
+
+class QueuedPrompt(db.Model):
+    __tablename__ = "queued_prompts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    conversation_id = db.Column(
+        db.Integer, db.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    content = db.Column(db.Text, nullable=False, default="")
+    language = db.Column(db.String(8), nullable=False, default="fa")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "conversation_id": self.conversation_id,
+            "content": self.content,
             "created_at": iso(self.created_at),
         }
 
@@ -376,6 +401,7 @@ def get_conversation(conversation_id):
         {
             "conversation": conv.to_dict(with_count=True),
             "messages": [m.to_dict() for m in conv.messages],
+            "queue": [row.to_dict() for row in queue_rows(conv.id)],
         }
     )
 
@@ -407,9 +433,37 @@ def delete_conversation(conversation_id):
     conv = owned_conversation(conversation_id)
     if conv is None:
         return jsonify({"error": t("conv_not_found")}), 404
+    QueuedPrompt.query.filter_by(conversation_id=conversation_id).delete(synchronize_session=False)
     db.session.delete(conv)
     db.session.commit()
     return jsonify({"deleted": conversation_id})
+
+
+@app.patch("/api/queue/<int:item_id>")
+def update_queue_item(item_id):
+    item = db.session.get(QueuedPrompt, item_id)
+    if item is None or owned_conversation(item.conversation_id) is None:
+        return jsonify({"error": t("queue_item_missing")}), 404
+    payload = request.get_json(silent=True) or {}
+    content = str(payload.get("content") or "").strip()
+    if not content:
+        return jsonify({"error": t("queue_empty")}), 400
+    item.content = content[:8000]
+    db.session.commit()
+    emit_queue(item.conversation_id)
+    return jsonify(item.to_dict())
+
+
+@app.delete("/api/queue/<int:item_id>")
+def delete_queue_item(item_id):
+    item = db.session.get(QueuedPrompt, item_id)
+    if item is None or owned_conversation(item.conversation_id) is None:
+        return jsonify({"error": t("queue_item_missing")}), 404
+    conversation_id = item.conversation_id
+    db.session.delete(item)
+    db.session.commit()
+    emit_queue(conversation_id)
+    return jsonify({"deleted": item_id})
 
 
 def user_stats(user_id):
@@ -634,6 +688,110 @@ def wait_for_user(room, conversation_id, event_name, payload, timeout):
     return item["result"] if finished else None
 
 
+def conv_lock(conversation_id):
+    with CONV_LOCKS_LOCK:
+        return CONV_LOCKS.setdefault(conversation_id, threading.Lock())
+
+
+def queue_rows(conversation_id):
+    return (
+        QueuedPrompt.query.filter_by(conversation_id=conversation_id)
+        .order_by(QueuedPrompt.id.asc())
+        .all()
+    )
+
+
+def emit_queue(conversation_id, conversation=None, is_new=False, items=None):
+    payload = {
+        "conversation_id": conversation_id,
+        "items": [row.to_dict() for row in queue_rows(conversation_id)] if items is None else items,
+    }
+    if conversation is not None:
+        payload["conversation"] = conversation
+        payload["is_new_conversation"] = is_new
+    socketio.emit("queue_updated", payload, to=f"conv-{conversation_id}")
+
+
+def launch_turn(conversation_id, lang, runner):
+    def job():
+        try:
+            runner()
+        finally:
+            finish_turn(conversation_id, lang)
+    socketio.start_background_task(job)
+
+
+def finish_turn(conversation_id, lang):
+    with INBOX_LOCK:
+        leftover = INBOX.pop(conversation_id, [])
+    with app.app_context():
+        room = f"conv-{conversation_id}"
+        claim = False
+        next_item = None
+        with conv_lock(conversation_id):
+            RUNNING.discard(conversation_id)
+            conv = db.session.get(Conversation, conversation_id)
+            if conv is None:
+                return
+            item = (
+                QueuedPrompt.query.filter_by(conversation_id=conversation_id)
+                .order_by(QueuedPrompt.id.asc())
+                .first()
+            )
+            if item is not None:
+                next_item = {
+                    "content": item.content,
+                    "language": item.language or lang,
+                }
+                db.session.delete(item)
+                db.session.commit()
+                claim = True
+            elif leftover:
+                claim = True
+            if claim:
+                RUNNING.add(conversation_id)
+            user_id = conv.user_id
+        if not claim:
+            emit_queue(conversation_id, items=[])
+            return
+        if next_item is not None:
+            conv = db.session.get(Conversation, conversation_id)
+            message = Message(
+                conversation_id=conversation_id, role="user", content=next_item["content"]
+            )
+            db.session.add(message)
+            conv.updated_at = utcnow()
+            if conv.title in DEFAULT_TITLES:
+                conv.title = generate_title(next_item["content"], t("new_conversation"))
+            db.session.commit()
+            history = build_history(conv.messages)
+            turn_lang = next_item["language"]
+            emit_queue(conversation_id)
+            socketio.emit(
+                "message_created",
+                {
+                    "conversation": conv.to_dict(with_count=True),
+                    "message": message.to_dict(),
+                    "is_new_conversation": False,
+                },
+                to=room,
+            )
+            launch_turn(
+                conversation_id,
+                turn_lang,
+                lambda: stream_reply(conversation_id, history, turn_lang, user_id),
+            )
+            return
+        conv = db.session.get(Conversation, conversation_id)
+        history = build_history(conv.messages)
+        emit_queue(conversation_id)
+        launch_turn(
+            conversation_id,
+            lang,
+            lambda: stream_reply(conversation_id, history, lang, user_id),
+        )
+
+
 def stream_reply(conversation_id, history, lang, user_id):
     room = f"conv-{conversation_id}"
     fallback_history = history
@@ -688,11 +846,21 @@ def stream_reply(conversation_id, history, lang, user_id):
             return str(result["answer"])[:2000]
         return "[no answer from user]"
 
+    def drain_inbox():
+        with INBOX_LOCK:
+            entry = INBOX.get(conversation_id)
+            if not entry:
+                return []
+            items = list(entry)
+            entry.clear()
+            return items
+
     hooks = {
         "approve": approve,
         "ask": ask,
         "load_todos": load_todos,
         "save_todos": save_todos,
+        "drain_inbox": drain_inbox,
     }
     try:
         if not settings["base_url"] or not settings["model"]:
@@ -907,18 +1075,28 @@ def handle_send_message(data):
         return
 
     lang = get_lang()
-    command = parse_command(content)
+    queue_text = None
+    if content.startswith("/q ") or content.startswith("/q\n"):
+        queue_text = content[2:].strip()
+        if not queue_text:
+            emit("error_message", {"message": t("queue_empty")})
+            return
+    command = None if queue_text is not None else parse_command(content)
+    urgent = bool(data.get("urgent"))
     try:
         conversation_id = int(data.get("conversation_id"))
     except (TypeError, ValueError):
         conversation_id = None
+
     with app.app_context():
         conv = (
             Conversation.query.filter_by(id=conversation_id, user_id=uid).first()
             if conversation_id
             else None
         )
-        if conv is None:
+        is_new = conv is None
+        title_source = queue_text if queue_text is not None else content
+        if is_new:
             raw_workspace = data.get("workspace")
             raw_workspace = raw_workspace.strip() if isinstance(raw_workspace, str) else ""
             workspace = ""
@@ -930,40 +1108,92 @@ def handle_send_message(data):
                 workspace = load_settings(uid)["workspace"]
             conv = Conversation(
                 user_id=uid,
-                title=generate_title(content, t("new_conversation")),
+                title=generate_title(title_source, t("new_conversation")),
                 workspace=workspace,
             )
             db.session.add(conv)
             db.session.flush()
         elif conv.title in DEFAULT_TITLES:
-            conv.title = generate_title(content, t("new_conversation"))
-
+            conv.title = generate_title(title_source, t("new_conversation"))
         conv.updated_at = utcnow()
-        user_message = Message(conversation_id=conv.id, role="user", content=content)
-        db.session.add(user_message)
-        db.session.commit()
-
-        conversation_payload = conv.to_dict(with_count=True)
-        user_payload = user_message.to_dict()
-        history = build_history(conv.messages)
         conv_id = conv.id
+        room = f"conv-{conv_id}"
+        outcome = "sent"
+        start = None
+        user_payload = None
+        history = None
+        with conv_lock(conv_id):
+            busy = conv_id in RUNNING
+            if queue_text is not None:
+                db.session.add(
+                    QueuedPrompt(conversation_id=conv_id, content=queue_text, language=lang)
+                )
+                db.session.commit()
+                outcome = "queued"
+                if not busy:
+                    RUNNING.add(conv_id)
+                    start = "queue"
+            elif busy and urgent:
+                user_message = Message(conversation_id=conv_id, role="user", content=content)
+                db.session.add(user_message)
+                db.session.commit()
+                user_payload = user_message.to_dict()
+                with INBOX_LOCK:
+                    INBOX.setdefault(conv_id, []).append(content)
+                outcome = "urgent"
+            elif busy:
+                db.session.add(
+                    QueuedPrompt(conversation_id=conv_id, content=content, language=lang)
+                )
+                db.session.commit()
+                outcome = "queued"
+            else:
+                user_message = Message(conversation_id=conv_id, role="user", content=content)
+                db.session.add(user_message)
+                db.session.commit()
+                user_payload = user_message.to_dict()
+                history = build_history(conv.messages)
+                RUNNING.add(conv_id)
+                start = "command" if command is not None else "reply"
+        conversation_payload = conv.to_dict(with_count=True)
+        queue_items = [row.to_dict() for row in queue_rows(conv_id)] if outcome == "queued" else None
 
-    join_room(f"conv-{conv_id}")
-    emit(
-        "message_created",
-        {
-            "conversation": conversation_payload,
-            "message": user_payload,
-            "is_new_conversation": conv_id != conversation_id,
-        },
-        to=f"conv-{conv_id}",
-    )
-    if command is not None:
-        socketio.start_background_task(
-            stream_command, conv_id, command[0], command[1], lang, uid, user_payload["id"]
+    join_room(room)
+    if outcome == "queued":
+        socketio.emit(
+            "queue_updated",
+            {
+                "conversation_id": conv_id,
+                "items": queue_items,
+                "conversation": conversation_payload,
+                "is_new_conversation": is_new,
+            },
+            to=room,
         )
     else:
-        socketio.start_background_task(stream_reply, conv_id, history, lang, uid)
+        socketio.emit(
+            "message_created",
+            {
+                "conversation": conversation_payload,
+                "message": user_payload,
+                "is_new_conversation": is_new,
+            },
+            to=room,
+        )
+    if start == "queue":
+        finish_turn(conv_id, lang)
+    elif start == "command":
+        launch_turn(
+            conv_id,
+            lang,
+            lambda: stream_command(conv_id, command[0], command[1], lang, uid, user_payload["id"]),
+        )
+    elif start == "reply":
+        launch_turn(
+            conv_id,
+            lang,
+            lambda: stream_reply(conv_id, history, lang, uid),
+        )
 
 
 def ensure_schema():
