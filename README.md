@@ -35,6 +35,22 @@ curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scrip
 
 پس از نصب، آیکون «Toz Agent» روی دسکتاپ ساخته می‌شود. با دوبار کلیک روی آن یا دستور `toz` برنامه اجرا و مرورگر باز می‌شود.
 
+## حذف
+
+روی لینوکس یا macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/uninstall.sh | bash
+```
+
+روی ویندوز (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/uninstall.ps1 | iex
+```
+
+این دستور آیکون، دستور `toz` و پوشهٔ `~/Toz-Agent` را همراه با گفتگوها و تنظیمات حذف می‌کند. پیش از حذف تایید می‌گیرد. برای حذف بدون پرسش، در لینوکس از `| bash -s -- --yes` استفاده کن.
+
 ## اجرا
 
 روی لینوکس:

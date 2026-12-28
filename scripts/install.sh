@@ -31,11 +31,8 @@ if ! python3 -m venv .venv 2>/dev/null; then
     .venv/bin/python /tmp/get-pip.py
 fi
 
-.venv/bin/python -m pip install --upgrade pip || .venv/bin/python -m pip install --index-url https://pypi.org/simple --upgrade pip
-if ! .venv/bin/python -m pip install -r requirements.txt; then
-    echo "Default package index failed. Trying pypi.org..."
-    .venv/bin/python -m pip install --index-url https://pypi.org/simple -r requirements.txt
-fi
+.venv/bin/python -m pip install --upgrade pip
+.venv/bin/python -m pip install -r requirements.txt
 
 chmod +x launcher.py
 mkdir -p "$HOME/.local/bin"
