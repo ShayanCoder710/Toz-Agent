@@ -2365,7 +2365,6 @@ function bindEvents() {
     if (el.profileSaveBtn) el.profileSaveBtn.addEventListener("click", saveProfileAsNew);
     el.chooseFolderBtn.addEventListener("click", () => openFolderPicker("settings"));
     el.folderChip.addEventListener("click", () => {
-        if (el.settingsDrawer.classList.contains("is-open")) return;
         openFolderPicker("conversation");
     });
     el.foldersClose.addEventListener("click", closeDrawers);
