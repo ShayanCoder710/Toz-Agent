@@ -68,6 +68,34 @@ class UserSettings(db.Model):
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 
 
+class ModelProfile(db.Model):
+    __tablename__ = "model_profiles"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name = db.Column(db.String(120), nullable=False, default="")
+    base_url = db.Column(db.String(500), nullable=False, default="")
+    api_key = db.Column(db.String(500), nullable=False, default="")
+    model = db.Column(db.String(200), nullable=False, default="")
+    is_active = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+def profile_to_dict(row):
+    return {
+        "id": row.id,
+        "name": row.name,
+        "base_url": row.base_url,
+        "api_key": row.api_key,
+        "model": row.model,
+        "active": bool(row.is_active),
+        "updated_at": iso(row.updated_at),
+    }
+
+
 class Conversation(db.Model):
     __tablename__ = "conversations"
 

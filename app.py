@@ -23,6 +23,8 @@ from services.agent import run_agent, CancelledError
 from models import (
     User,
     UserSettings,
+    ModelProfile,
+    profile_to_dict,
     Conversation,
     Message,
     QueuedPrompt,
@@ -217,6 +219,41 @@ def save_settings(user_id, values):
     return load_settings(user_id)
 
 
+def active_profile(user_id):
+    return ModelProfile.query.filter_by(user_id=user_id, is_active=True).first()
+
+
+def set_active_profile(row):
+    ModelProfile.query.filter_by(user_id=row.user_id, is_active=True).update(
+        {"is_active": False}
+    )
+    row.is_active = True
+    row.updated_at = utcnow()
+    save_settings(
+        row.user_id,
+        {"base_url": row.base_url, "api_key": row.api_key, "model": row.model},
+    )
+
+
+def profile_values(payload, current=None):
+    current = current or {}
+    name = str(payload.get("name", current.get("name", "")) or "").strip()[:120]
+    base_url = normalize_base_url(payload.get("base_url", current.get("base_url", "")))
+    api_key = str(payload.get("api_key", current.get("api_key", "")) or "").strip()[:500]
+    model = str(payload.get("model", current.get("model", "")) or "").strip()[:200]
+    return name, base_url, api_key, model
+
+
+def profile_error(name, base_url, model):
+    if not name:
+        return t("profile_need_name")
+    if not base_url.startswith(("http://", "https://")):
+        return t("url_invalid")
+    if not model:
+        return t("profile_incomplete")
+    return None
+
+
 def model_status(user_id):
     settings = load_settings(user_id)
     return {
@@ -315,6 +352,88 @@ def update_settings():
         },
     )
     return jsonify(saved)
+
+
+@settings_bp.get("/api/profiles")
+def list_profiles():
+    rows = (
+        ModelProfile.query.filter_by(user_id=LOCAL_USER_ID)
+        .order_by(ModelProfile.id.asc())
+        .all()
+    )
+    return jsonify([profile_to_dict(row) for row in rows])
+
+
+@settings_bp.post("/api/profiles")
+def create_profile():
+    payload = request.get_json(silent=True) or {}
+    name, base_url, api_key, model = profile_values(payload)
+    error = profile_error(name, base_url, model)
+    if error:
+        return jsonify({"error": error}), 400
+    row = ModelProfile(
+        user_id=LOCAL_USER_ID,
+        name=name,
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+    )
+    db.session.add(row)
+    db.session.flush()
+    if payload.get("activate") or active_profile(LOCAL_USER_ID) is None:
+        set_active_profile(row)
+    else:
+        db.session.commit()
+    return jsonify(profile_to_dict(row)), 201
+
+
+@settings_bp.put("/api/profiles/<int:profile_id>")
+def update_profile(profile_id):
+    row = ModelProfile.query.filter_by(id=profile_id, user_id=LOCAL_USER_ID).first()
+    if row is None:
+        return jsonify({"error": t("profile_not_found")}), 404
+    payload = request.get_json(silent=True) or {}
+    name, base_url, api_key, model = profile_values(payload, profile_to_dict(row))
+    error = profile_error(name, base_url, model)
+    if error:
+        return jsonify({"error": error}), 400
+    row.name = name
+    row.base_url = base_url
+    row.api_key = api_key
+    row.model = model
+    row.updated_at = utcnow()
+    if row.is_active:
+        save_settings(
+            LOCAL_USER_ID,
+            {"base_url": base_url, "api_key": api_key, "model": model},
+        )
+    else:
+        db.session.commit()
+    return jsonify(profile_to_dict(row))
+
+
+@settings_bp.delete("/api/profiles/<int:profile_id>")
+def delete_profile(profile_id):
+    row = ModelProfile.query.filter_by(id=profile_id, user_id=LOCAL_USER_ID).first()
+    if row is None:
+        return jsonify({"error": t("profile_not_found")}), 404
+    db.session.delete(row)
+    db.session.commit()
+    return jsonify({"ok": True})
+
+
+@settings_bp.post("/api/profiles/<int:profile_id>/activate")
+def activate_profile(profile_id):
+    row = ModelProfile.query.filter_by(id=profile_id, user_id=LOCAL_USER_ID).first()
+    if row is None:
+        return jsonify({"error": t("profile_not_found")}), 404
+    set_active_profile(row)
+    return jsonify(
+        {
+            "profile": profile_to_dict(row),
+            "settings": load_settings(LOCAL_USER_ID),
+        }
+    )
 
 
 @settings_bp.post("/api/models")

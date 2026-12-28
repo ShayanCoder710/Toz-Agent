@@ -52,6 +52,10 @@ const el = {
     modelOptions: $("#modelOptions"),
     loadModelsBtn: $("#loadModelsBtn"),
     workspacePath: $("#workspacePath"),
+    profileName: $("#profileName"),
+    profileList: $("#profileList"),
+    profileNewBtn: $("#profileNewBtn"),
+    profileSaveBtn: $("#profileSaveBtn"),
     effortBtn: $("#effortBtn"),
     effortBtnLabel: $("#effortBtnLabel"),
     effortMenu: $("#effortMenu"),
@@ -89,6 +93,8 @@ const state = {
     folderTarget: "conversation",
     folderCurrent: "",
     effort: "medium",
+    profiles: [],
+    editingProfileId: null,
 };
 
 let renderQueued = false;
@@ -1835,14 +1841,181 @@ async function setEffort(value) {
     }
 }
 
+function profileById(id) {
+    return state.profiles.find((item) => item.id === id) || null;
+}
+
+function fillProfileForm(profile) {
+    el.profileName.value = profile ? profile.name || "" : "";
+    el.baseUrl.value = profile ? profile.base_url || "" : "";
+    el.apiKey.value = profile ? profile.api_key || "" : "";
+    el.modelName.value = profile ? profile.model || "" : "";
+}
+
+function renderProfiles() {
+    if (!el.profileList) return;
+    el.profileList.innerHTML = "";
+    if (!state.profiles.length) {
+        const empty = document.createElement("p");
+        empty.className = "profile-empty";
+        empty.textContent = tr("profile_empty");
+        el.profileList.append(empty);
+        return;
+    }
+    for (const profile of state.profiles) {
+        const row = document.createElement("div");
+        row.className = "profile-row";
+        if (profile.active) row.classList.add("is-active");
+        if (profile.id === state.editingProfileId) row.classList.add("is-editing");
+
+        const pick = document.createElement("button");
+        pick.type = "button";
+        pick.className = "profile-pick";
+        pick.title = tr("profile_activate");
+        pick.setAttribute("aria-label", `${tr("profile_activate")}: ${profile.name}`);
+        const dot = document.createElement("span");
+        dot.className = "profile-dot";
+        if (profile.active) dot.innerHTML = '<i class="bi bi-check-lg" aria-hidden="true"></i>';
+        const info = document.createElement("span");
+        info.className = "profile-info";
+        const name = document.createElement("span");
+        name.className = "profile-name";
+        name.textContent = profile.name;
+        const meta = document.createElement("span");
+        meta.className = "profile-meta";
+        meta.dir = "ltr";
+        meta.textContent = [profile.model, profile.base_url].filter(Boolean).join(" · ");
+        info.append(name, meta);
+        pick.append(dot, info);
+        pick.addEventListener("click", () => activateProfile(profile.id));
+
+        const actions = document.createElement("div");
+        actions.className = "profile-actions";
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "profile-action";
+        edit.title = tr("profile_edit");
+        edit.setAttribute("aria-label", tr("profile_edit"));
+        edit.innerHTML = '<i class="bi bi-pencil" aria-hidden="true"></i>';
+        edit.addEventListener("click", () => editProfile(profile.id));
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "profile-action";
+        del.title = tr("profile_delete");
+        del.setAttribute("aria-label", tr("profile_delete"));
+        del.innerHTML = '<i class="bi bi-trash3" aria-hidden="true"></i>';
+        del.addEventListener("click", () => removeProfile(profile));
+        actions.append(edit, del);
+
+        row.append(pick, actions);
+        el.profileList.append(row);
+    }
+}
+
+async function loadProfiles() {
+    try {
+        state.profiles = await api("/api/profiles");
+    } catch (err) {
+        state.profiles = [];
+        toast(err.message, "error");
+    }
+    renderProfiles();
+}
+
+async function activateProfile(id) {
+    const profile = profileById(id);
+    if (!profile) return;
+    if (profile.active) {
+        fillProfileForm(profile);
+        return;
+    }
+    try {
+        const data = await api(`/api/profiles/${id}/activate`, { method: "POST", body: "{}" });
+        state.profiles = state.profiles.map((item) => ({ ...item, active: item.id === id }));
+        state.editingProfileId = null;
+        fillProfileForm(data.profile);
+        if (data.settings && data.settings.workspace) {
+            el.workspacePath.value = data.settings.workspace;
+        }
+        renderProfiles();
+        updateModelState(profile.base_url && profile.model ? profile.model : "");
+        toast(tr("profile_activated", { name: profile.name }), "success");
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+function editProfile(id) {
+    const profile = profileById(id);
+    if (!profile) return;
+    state.editingProfileId = id;
+    fillProfileForm(profile);
+    renderProfiles();
+    el.profileName.focus();
+}
+
+function startNewProfile() {
+    state.editingProfileId = null;
+    fillProfileForm(null);
+    renderProfiles();
+    el.profileName.focus();
+}
+
+async function removeProfile(profile) {
+    if (!window.confirm(tr("profile_delete_confirm", { name: profile.name }))) return;
+    try {
+        await api(`/api/profiles/${profile.id}`, { method: "DELETE" });
+        if (state.editingProfileId === profile.id) state.editingProfileId = null;
+        await loadProfiles();
+        if (profile.active) el.profileName.value = "";
+        toast(tr("profile_deleted"), "success");
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+async function saveProfileAsNew() {
+    const name = el.profileName.value.trim();
+    if (!name) {
+        toast(tr("profile_need_name"), "warning");
+        el.profileName.focus();
+        return;
+    }
+    el.profileSaveBtn.disabled = true;
+    try {
+        const created = await api("/api/profiles", {
+            method: "POST",
+            body: JSON.stringify({
+                name,
+                base_url: el.baseUrl.value.trim(),
+                api_key: el.apiKey.value.trim(),
+                model: el.modelName.value.trim(),
+                activate: true,
+            }),
+        });
+        state.editingProfileId = null;
+        await loadProfiles();
+        updateModelState(created.base_url && created.model ? created.model : "");
+        toast(tr("profile_saved"), "success");
+    } catch (err) {
+        toast(err.message, "error");
+    } finally {
+        el.profileSaveBtn.disabled = false;
+    }
+}
+
 async function openSettings() {
     showDrawer(el.settingsDrawer, el.settingsClose);
+    state.editingProfileId = null;
     try {
         const data = await api("/api/settings");
         el.baseUrl.value = data.base_url || "";
         el.apiKey.value = data.api_key || "";
         el.modelName.value = data.model || "";
         el.workspacePath.value = data.workspace || "";
+        await loadProfiles();
+        const active = state.profiles.find((item) => item.active);
+        el.profileName.value = active ? active.name : "";
     } catch (err) {
         toast(err.message, "error");
     }
@@ -1863,6 +2036,14 @@ function updateModelState(name) {
 
 async function saveSettings(event) {
     event.preventDefault();
+    const active = state.profiles.find((item) => item.active) || null;
+    const target = profileById(state.editingProfileId) || active;
+    const name = el.profileName.value.trim();
+    if (target && !name) {
+        toast(tr("profile_need_name"), "warning");
+        el.profileName.focus();
+        return;
+    }
     try {
         const saved = await api("/api/settings", {
             method: "PUT",
@@ -1882,6 +2063,19 @@ async function saveSettings(event) {
         state.defaultWorkspace = saved.workspace || "";
         refreshFolderChip();
         updateModelState(saved.base_url && saved.model ? saved.model : "");
+        if (target && saved.base_url && saved.model) {
+            await api(`/api/profiles/${target.id}`, {
+                method: "PUT",
+                body: JSON.stringify({
+                    name,
+                    base_url: saved.base_url,
+                    api_key: saved.api_key,
+                    model: saved.model,
+                }),
+            });
+            state.editingProfileId = null;
+            await loadProfiles();
+        }
         toast(tr("settings_saved"), "success");
     } catch (err) {
         toast(err.message, "error");
@@ -2148,6 +2342,8 @@ function bindEvents() {
         });
     }
     el.loadModelsBtn.addEventListener("click", loadModels);
+    if (el.profileNewBtn) el.profileNewBtn.addEventListener("click", startNewProfile);
+    if (el.profileSaveBtn) el.profileSaveBtn.addEventListener("click", saveProfileAsNew);
     el.chooseFolderBtn.addEventListener("click", () => openFolderPicker("settings"));
     el.folderChip.addEventListener("click", () => {
         if (el.settingsDrawer.classList.contains("is-open")) return;
