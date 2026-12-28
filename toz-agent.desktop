@@ -1,9 +1,9 @@
 [Desktop Entry]
 Name=Toz Agent
 Comment=Local AI agent
-Exec=python3 /home/shayan/Desktop/Web/Toz-Agent/launcher.py
+Exec=/home/shayan/Desktop/Web/Toz-Agent/scripts/launch.sh
 Path=/home/shayan/Desktop/Web/Toz-Agent
-Icon=/home/shayan/Desktop/Web/Toz-Agent/static/images/icon-wb.jpg
+Icon=/home/shayan/Desktop/Web/Toz-Agent/static/images/icon.png
 Terminal=false
 Type=Application
 Categories=Utility;

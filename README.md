@@ -27,7 +27,13 @@ curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scrip
 irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.ps1 | iex
 ```
 
-پس از نصب، دستور `toz` را بزن و `http://127.0.0.1:7171` را باز کن.
+یا با curl در ویندوز:
+
+```powershell
+curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
+```
+
+پس از نصب، آیکون «Toz Agent» روی دسکتاپ ساخته می‌شود. با دوبار کلیک روی آن یا دستور `toz` برنامه اجرا و مرورگر باز می‌شود.
 
 ## اجرا
 
@@ -75,10 +81,11 @@ python -m venv .venv
 
 ## ساختار
 
-- `app.py`: پایگاه داده، API، تنظیمات و رویدادهای Socket.IO.
-- `agent.py`: حلقهٔ ایجنت و اتصال مدل به ابزارها.
-- `llm.py`: کلاینت سازگار با OpenAI و پاسخ زنده.
-- `tools.py`: ابزارهای ایجنت.
-- `commands.py`: فرمان‌های اسلش.
-- `i18n.py`: متن‌های فارسی و انگلیسی.
+- `app.py`: نقطهٔ ورود برنامه، رویدادهای Socket.IO و منطق گفتگو.
+- `config.py`: تنظیمات برنامه.
+- `extensions.py`: افزونه‌های Flask مثل دیتابیس.
+- `models/`: مدل‌های دیتابیس.
+- `services/`: سرویس‌های ایجنت، مدل زبانی، ابزارها، فرمان‌ها و ترجمه.
+- `blueprints/`: بلوپرینت‌های Flask برای مسیرها.
+- `scripts/`: اسکریپت‌های نصب، اجرا و لانچر.
 - `templates/` و `static/`: صفحهٔ گفتگو، CSS و جاوااسکریپت.
