@@ -363,14 +363,15 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "generate_video",
-            "description": "Generate a short video from a text prompt with the configured video model. Waits for the result, saves an MP4 in the project folder and shows the player in the chat.",
+            "description": "Generate a short video from a text prompt with the configured video model. Waits for the result, saves an MP4 in the project folder and shows the player in the chat. Write the prompt in English for best results.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "prompt": {"type": "string", "description": "What happens in the video."},
+                    "prompt": {"type": "string", "description": "What happens in the video, in English. Describe subject, action, scene, camera and style."},
                     "path": {"type": "string", "description": "Output file path. Defaults to generated/video-<time>.mp4."},
-                    "seconds": {"type": "integer", "description": "Video length in seconds (default 4)."},
-                    "size": {"type": "string", "description": "Video size such as 1280x720."},
+                    "seconds": {"type": "integer", "description": "Video length in seconds (4 to 12, default 5)."},
+                    "size": {"type": "string", "description": "Resolution: 720P, 1080P, 1K or 2K (optional)."},
+                    "aspect_ratio": {"type": "string", "description": "Aspect ratio: 16:9, 9:16, 1:1, 4:3, 3:4 or 21:9 (optional, default 16:9)."},
                     "model": {"type": "string", "description": "Video model name. Optional."},
                 },
                 "required": ["prompt"],
@@ -1242,7 +1243,7 @@ def tool_generate_video(root, args, session):
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ToolError("prompt is required")
-    seconds = max(1, min(to_int(args.get("seconds"), 4), 60))
+    seconds = max(1, min(to_int(args.get("seconds"), 5), 60))
     target = generated_path(
         root, args, f"generated/video-{time.strftime('%Y%m%d-%H%M%S')}.mp4"
     )
@@ -1253,6 +1254,7 @@ def tool_generate_video(root, args, session):
             seconds=seconds,
             size=str(args.get("size") or ""),
             model=str(args.get("model") or ""),
+            aspect_ratio=str(args.get("aspect_ratio") or ""),
         )
     except media.MediaError as exc:
         raise ToolError(str(exc))

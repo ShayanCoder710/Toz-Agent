@@ -50,7 +50,9 @@ const el = {
     modelOptions: $("#modelOptions"),
     loadModelsBtn: $("#loadModelsBtn"),
     workspacePath: $("#workspacePath"),
-    effortSelect: $("#effortSelect"),
+    effortBtn: $("#effortBtn"),
+    effortBtnLabel: $("#effortBtnLabel"),
+    effortMenu: $("#effortMenu"),
     modelState: $("#modelState"),
     modelStateText: $("#modelStateText"),
     cmdMenu: $("#cmdMenu"),
@@ -84,6 +86,7 @@ const state = {
     pendingAsks: new Map(),
     folderTarget: "conversation",
     folderCurrent: "",
+    effort: "medium",
 };
 
 let renderQueued = false;
@@ -268,10 +271,138 @@ function mediaKind(item) {
     return "image";
 }
 
+const IMAGE_BOX_MAX_W = 320;
+const IMAGE_BOX_MAX_H = 260;
+
+function fitImageBox(link, img) {
+    const apply = () => {
+        const width = img.naturalWidth;
+        const height = img.naturalHeight;
+        if (!width || !height) return;
+        const scale = Math.min(IMAGE_BOX_MAX_W / width, IMAGE_BOX_MAX_H / height, 1);
+        link.style.width = `${Math.max(48, Math.round(width * scale))}px`;
+        link.style.aspectRatio = `${width} / ${height}`;
+        link.classList.add("is-ready");
+    };
+    if (img.complete && img.naturalWidth) apply();
+    else img.addEventListener("load", apply, { once: true });
+}
+
+function formatDuration(seconds) {
+    if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
+    const total = Math.round(seconds);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+function createAudioNode(item) {
+    const box = document.createElement("div");
+    box.className = "msg-media-box is-audio";
+
+    const player = document.createElement("div");
+    player.className = "audio-player";
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "audio-toggle";
+    toggle.setAttribute("aria-label", tr("audio_play"));
+    toggle.innerHTML = '<i class="bi bi-play-fill" aria-hidden="true"></i>';
+
+    const body = document.createElement("div");
+    body.className = "audio-body";
+    const top = document.createElement("div");
+    top.className = "audio-top";
+    const name = document.createElement("a");
+    name.className = "audio-name";
+    name.href = item.url;
+    name.target = "_blank";
+    name.rel = "noopener";
+    name.textContent = item.name || tr("audio_title");
+    const time = document.createElement("span");
+    time.className = "audio-time";
+    time.textContent = "0:00";
+    top.append(name, time);
+
+    const track = document.createElement("div");
+    track.className = "audio-track";
+    track.setAttribute("role", "slider");
+    track.setAttribute("tabindex", "0");
+    track.setAttribute("aria-label", tr("audio_title"));
+    track.setAttribute("aria-valuemin", "0");
+    track.setAttribute("aria-valuemax", "100");
+    track.setAttribute("aria-valuenow", "0");
+    const fill = document.createElement("div");
+    fill.className = "audio-fill";
+    const dot = document.createElement("span");
+    dot.className = "audio-dot";
+    fill.append(dot);
+    track.append(fill);
+    body.append(top, track);
+
+    const media = document.createElement("audio");
+    media.preload = "metadata";
+    media.src = item.url;
+
+    const syncIcon = () => {
+        const playing = !media.paused && !media.ended;
+        toggle.innerHTML = playing
+            ? '<i class="bi bi-pause-fill" aria-hidden="true"></i>'
+            : '<i class="bi bi-play-fill" aria-hidden="true"></i>';
+        toggle.setAttribute("aria-label", tr(playing ? "audio_pause" : "audio_play"));
+        box.classList.toggle("is-playing", playing);
+    };
+
+    const renderProgress = () => {
+        const total = media.duration;
+        const percent = Number.isFinite(total) && total > 0 ? Math.min(100, (media.currentTime / total) * 100) : 0;
+        fill.style.width = `${percent}%`;
+        time.textContent = `${formatDuration(media.currentTime)} / ${formatDuration(total)}`;
+        track.setAttribute("aria-valuenow", String(Math.round(percent)));
+    };
+
+    const seekTo = (clientX) => {
+        const rect = track.getBoundingClientRect();
+        if (!rect.width || !Number.isFinite(media.duration)) return;
+        const rtl = document.documentElement.dir === "rtl";
+        let ratio = (clientX - rect.left) / rect.width;
+        if (rtl) ratio = 1 - ratio;
+        const safe = Math.min(1, Math.max(0, ratio));
+        media.currentTime = safe * media.duration;
+        renderProgress();
+    };
+
+    toggle.addEventListener("click", () => {
+        if (media.paused) media.play().catch(() => {});
+        else media.pause();
+    });
+    track.addEventListener("click", (event) => seekTo(event.clientX));
+    track.addEventListener("keydown", (event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        if (!Number.isFinite(media.duration)) return;
+        const rtl = document.documentElement.dir === "rtl";
+        const dir = (event.key === "ArrowRight" ? 1 : -1) * (rtl ? -1 : 1);
+        media.currentTime = Math.min(media.duration, Math.max(0, media.currentTime + dir * 5));
+        renderProgress();
+    });
+    media.addEventListener("play", syncIcon);
+    media.addEventListener("pause", syncIcon);
+    media.addEventListener("ended", () => {
+        syncIcon();
+        renderProgress();
+    });
+    media.addEventListener("timeupdate", renderProgress);
+    media.addEventListener("loadedmetadata", renderProgress);
+
+    player.append(toggle, body, media);
+    box.append(player);
+    return box;
+}
+
 function createMediaNode(item) {
     const kind = mediaKind(item);
     if (kind === "image") {
         const link = document.createElement("a");
+        link.className = "msg-image-link";
         link.href = item.url;
         link.target = "_blank";
         link.rel = "noopener";
@@ -280,22 +411,24 @@ function createMediaNode(item) {
         img.alt = item.name || tr("image_title");
         img.loading = "lazy";
         link.append(img);
+        fitImageBox(link, img);
         return link;
     }
+    if (kind === "audio") return createAudioNode(item);
     const box = document.createElement("div");
     box.className = `msg-media-box is-${kind}`;
-    const media = document.createElement(kind === "audio" ? "audio" : "video");
+    const media = document.createElement("video");
     media.controls = true;
     media.preload = "metadata";
     media.src = item.url;
-    if (kind === "video") media.playsInline = true;
+    media.playsInline = true;
     box.append(media);
     const link = document.createElement("a");
     link.href = item.url;
     link.target = "_blank";
     link.rel = "noopener";
     link.className = "msg-media-link";
-    link.textContent = item.name || tr(kind === "audio" ? "audio_title" : "video_title");
+    link.textContent = item.name || tr("video_title");
     box.append(link);
     return box;
 }
@@ -398,6 +531,24 @@ function appendUserMessage(message) {
     scrollToBottom(true);
 }
 
+function rememberActiveConversation(id) {
+    try {
+        if (id) localStorage.setItem("toz_active_conversation", String(id));
+        else localStorage.removeItem("toz_active_conversation");
+    } catch {
+        return;
+    }
+}
+
+function savedActiveConversation() {
+    try {
+        const value = Number(localStorage.getItem("toz_active_conversation"));
+        return Number.isFinite(value) && value > 0 ? value : null;
+    } catch {
+        return null;
+    }
+}
+
 async function loadConversations() {
     try {
         state.conversations = await api("/api/conversations");
@@ -407,6 +558,13 @@ async function loadConversations() {
     }
 }
 
+function reloadActiveConversation() {
+    const id = state.activeId;
+    if (!id) return;
+    state.streaming = false;
+    openConversation(id);
+}
+
 async function openConversation(id) {
     if (state.streaming) {
         toast(tr("wait_stream"), "warning");
@@ -414,7 +572,9 @@ async function openConversation(id) {
     }
     try {
         const data = await api(`/api/conversations/${id}`);
+        const previousId = state.activeId;
         state.activeId = data.conversation.id;
+        rememberActiveConversation(state.activeId);
         state.streaming = state.running.has(state.activeId);
         const known = state.conversations.find((c) => c.id === state.activeId);
         if (known) known.workspace = data.conversation.workspace;
@@ -434,7 +594,9 @@ async function openConversation(id) {
             }
         }
         renderConversations();
-        socket.emit("leave", { conversation_id: state.activeId });
+        if (previousId && previousId !== state.activeId) {
+            socket.emit("leave", { conversation_id: previousId });
+        }
         socket.emit("join", { conversation_id: state.activeId });
         scrollToBottom(true);
         updateSendState();
@@ -450,6 +612,7 @@ function startNewConversation() {
         return;
     }
     state.activeId = null;
+    rememberActiveConversation(null);
     state.pendingWorkspace = localStorage.getItem("toz_last_folder") || state.defaultWorkspace || null;
     state.streaming = false;
     state.queue = [];
@@ -915,6 +1078,7 @@ function handleQueueUpdated({ conversation_id, items, conversation, is_new_conve
     if (is_new_conversation && conversation) {
         if (state.activeId) socket.emit("leave", { conversation_id: state.activeId });
         state.activeId = conversation.id;
+        rememberActiveConversation(state.activeId);
         state.pendingWorkspace = null;
         socket.emit("join", { conversation_id: conversation.id });
         const existing = state.conversations.find((c) => c.id === conversation.id);
@@ -1040,16 +1204,7 @@ function toolIcon(name) {
     return icons[name] || "bi-gear";
 }
 
-function handleToolStart({ conversation_id, id, name, arguments: rawArgs }) {
-    if (conversation_id !== state.activeId) return;
-    const article = el.thread.querySelector(".is-streaming");
-    if (!article) return;
-    let log = article.querySelector(".tool-log");
-    if (!log) {
-        log = document.createElement("div");
-        log.className = "tool-log";
-        article.insertBefore(log, article.querySelector(".msg-body"));
-    }
+function appendToolCard(log, { id, name, arguments: rawArgs }) {
     const card = document.createElement("details");
     card.className = "tool-call";
     card.dataset.id = id;
@@ -1072,6 +1227,14 @@ function handleToolStart({ conversation_id, id, name, arguments: rawArgs }) {
     pre.textContent = rawArgs || "";
     card.append(summary, pre);
     log.append(card);
+    return card;
+}
+
+function handleToolStart({ conversation_id, id, name, arguments: rawArgs }) {
+    if (conversation_id !== state.activeId) return;
+    const log = streamingLog();
+    if (!log) return;
+    appendToolCard(log, { id, name, arguments: rawArgs });
     scrollToBottom();
 }
 
@@ -1140,6 +1303,7 @@ function approvalCommandText(raw) {
 function handleApprovalRequest({ conversation_id, token, reason, arguments: rawArgs }) {
     const card = document.createElement("div");
     card.className = "ask-card ask-approval";
+    card.dataset.token = token || "";
     const title = document.createElement("div");
     title.className = "ask-title";
     title.innerHTML = '<i class="bi bi-exclamation-triangle" aria-hidden="true"></i>';
@@ -1185,6 +1349,7 @@ function handleApprovalRequest({ conversation_id, token, reason, arguments: rawA
 function handleClarifyRequest({ conversation_id, token, question, options }) {
     const card = document.createElement("div");
     card.className = "ask-card ask-clarify";
+    card.dataset.token = token || "";
     const title = document.createElement("div");
     title.className = "ask-title";
     title.innerHTML = '<i class="bi bi-question-circle" aria-hidden="true"></i>';
@@ -1261,13 +1426,84 @@ function handleStreamStart({ conversation_id }) {
     updateSendState();
     const typing = el.thread.querySelector(".is-typing");
     if (typing) typing.remove();
-    const { article, body } = createMessageNode(
-        { role: "assistant", content: "", created_at: new Date().toISOString() },
-        { streaming: true }
-    );
-    el.thread.append(article);
-    state.streamBody = body;
+    let article = el.thread.querySelector(".is-streaming");
+    if (!article) {
+        const created = createMessageNode(
+            { role: "assistant", content: "", created_at: new Date().toISOString() },
+            { streaming: true }
+        );
+        el.thread.append(created.article);
+        article = created.article;
+    }
+    state.streamBody = article.querySelector(".msg-body");
     updateStopButton();
+    scrollToBottom(true);
+}
+
+function renderToolSnapshot(card, tool) {
+    if (tool.ok === null || tool.ok === undefined) return;
+    card.classList.add(tool.ok ? "is-ok" : "is-error");
+    const status = card.querySelector(".tool-status");
+    if (status) status.textContent = tool.ok ? tr("tool_done") : tr("tool_failed");
+    const pre = card.querySelector(".tool-result");
+    if (pre) renderToolResult(pre, tool.content || "", tool.diff || "");
+    if (!tool.ok || tool.diff) card.open = true;
+    if (Array.isArray(tool.media) && tool.media.length) {
+        const gallery = renderMediaGallery(tool.media);
+        gallery.classList.add("tool-media");
+        if (gallery.childElementCount) card.after(gallery);
+    }
+}
+
+function handleStreamSnapshot({ conversation_id, active, text, tools, pending }) {
+    if (conversation_id !== state.activeId) return;
+    const typing = el.thread.querySelector(".is-typing");
+    if (!active) {
+        if (typing) typing.remove();
+        const wasStreaming = state.streaming;
+        state.running.delete(conversation_id);
+        state.streaming = false;
+        state.streamBody = null;
+        state.streamText = "";
+        state.pendingAsks.delete(conversation_id);
+        refreshAskDock();
+        updateSendState();
+        updateStopButton();
+        if (wasStreaming) reloadActiveConversation();
+        return;
+    }
+    state.running.add(conversation_id);
+    state.streaming = true;
+    updateSendState();
+    updateStopButton();
+    if (typing) typing.remove();
+    let article = el.thread.querySelector(".is-streaming");
+    if (!article) {
+        const created = createMessageNode(
+            { role: "assistant", content: "", created_at: new Date().toISOString() },
+            { streaming: true }
+        );
+        el.thread.append(created.article);
+        article = created.article;
+    }
+    state.streamBody = article.querySelector(".msg-body");
+    const log = streamingLog();
+    if (log) {
+        log.innerHTML = "";
+        for (const tool of tools || []) {
+            const card = appendToolCard(log, tool);
+            renderToolSnapshot(card, tool);
+        }
+    }
+    state.streamText = text || "";
+    paintStream();
+    if (pending && pending.event && pending.payload) {
+        const current = state.pendingAsks.get(conversation_id);
+        if (!current || current.dataset.token !== String(pending.payload.token || "")) {
+            if (pending.event === "approval_request") handleApprovalRequest(pending.payload);
+            else if (pending.event === "clarify_request") handleClarifyRequest(pending.payload);
+        }
+    }
     scrollToBottom(true);
 }
 
@@ -1346,6 +1582,8 @@ async function loadFolderDefaults() {
     try {
         const data = await api("/api/settings");
         state.defaultWorkspace = data.workspace || "";
+        state.effort = data.effort || "medium";
+        syncUltra();
         refreshFolderChip();
     } catch {
         return;
@@ -1504,17 +1742,53 @@ function closeStats() {
 }
 
 function syncUltra() {
-    const ultra = Boolean(el.effortSelect && el.effortSelect.value === "ultra");
+    const ultra = state.effort === "ultra";
     document.body.classList.toggle("is-ultra", ultra);
+    if (el.effortBtnLabel) el.effortBtnLabel.textContent = tr(`effort_${state.effort}`);
+    if (el.effortBtn) el.effortBtn.classList.toggle("is-ultra", ultra);
+    if (el.effortMenu) {
+        for (const option of el.effortMenu.querySelectorAll(".effort-opt")) {
+            const active = option.dataset.effort === state.effort;
+            option.classList.toggle("is-active", active);
+            option.setAttribute("aria-selected", active ? "true" : "false");
+        }
+    }
 }
 
 function playUltraEffect() {
     const burst = document.createElement("div");
     burst.className = "ultra-burst";
     burst.setAttribute("aria-hidden", "true");
-    burst.innerHTML = '<span class="ultra-ring"></span><span class="ultra-label">ULTRA</span>';
+    burst.innerHTML = '<span class="ultra-ring"></span><span class="ultra-ring is-2"></span><span class="ultra-label" data-text="ULTRA">ULTRA</span>';
     document.body.append(burst);
-    window.setTimeout(() => burst.remove(), 1800);
+    window.setTimeout(() => burst.remove(), 2000);
+}
+
+function toggleEffortMenu(open) {
+    if (!el.effortMenu || !el.effortBtn) return;
+    const next = typeof open === "boolean" ? open : el.effortMenu.hidden;
+    el.effortMenu.hidden = !next;
+    el.effortBtn.setAttribute("aria-expanded", next ? "true" : "false");
+}
+
+async function setEffort(value) {
+    if (!["low", "medium", "high", "max", "ultra"].includes(value)) return;
+    const changed = state.effort !== value;
+    state.effort = value;
+    syncUltra();
+    toggleEffortMenu(false);
+    if (changed && value === "ultra") playUltraEffect();
+    if (!changed) return;
+    try {
+        const saved = await api("/api/settings", {
+            method: "PUT",
+            body: JSON.stringify({ effort: value }),
+        });
+        state.effort = saved.effort || value;
+        syncUltra();
+    } catch (err) {
+        toast(err.message, "error");
+    }
 }
 
 async function openSettings() {
@@ -1525,8 +1799,6 @@ async function openSettings() {
         el.apiKey.value = data.api_key || "";
         el.modelName.value = data.model || "";
         el.workspacePath.value = data.workspace || "";
-        el.effortSelect.value = data.effort || "medium";
-        syncUltra();
     } catch (err) {
         toast(err.message, "error");
     }
@@ -1555,14 +1827,13 @@ async function saveSettings(event) {
                 api_key: el.apiKey.value.trim(),
                 model: el.modelName.value.trim(),
                 workspace: el.workspacePath.value.trim(),
-                effort: el.effortSelect.value,
             }),
         });
         el.baseUrl.value = saved.base_url || "";
         el.apiKey.value = saved.api_key || "";
         el.modelName.value = saved.model || "";
         el.workspacePath.value = saved.workspace || "";
-        el.effortSelect.value = saved.effort || "medium";
+        if (saved.effort) state.effort = saved.effort;
         syncUltra();
         state.defaultWorkspace = saved.workspace || "";
         refreshFolderChip();
@@ -1700,6 +1971,7 @@ function connectSocket() {
         if (is_new_conversation) {
             if (state.activeId) socket.emit("leave", { conversation_id: state.activeId });
             state.activeId = conversation.id;
+            rememberActiveConversation(state.activeId);
             state.pendingWorkspace = null;
             socket.emit("join", { conversation_id: conversation.id });
         }
@@ -1719,6 +1991,7 @@ function connectSocket() {
         renderConversations();
     });
 
+    socket.on("stream_snapshot", handleStreamSnapshot);
     socket.on("stream_start", handleStreamStart);
     socket.on("stream_chunk", handleStreamChunk);
     socket.on("stream_end", handleStreamEnd);
@@ -1814,10 +2087,22 @@ function bindEvents() {
     el.settingsBtn.addEventListener("click", openSettings);
     el.settingsClose.addEventListener("click", closeSettings);
     el.settingsForm.addEventListener("submit", saveSettings);
-    el.effortSelect.addEventListener("change", () => {
-        syncUltra();
-        if (el.effortSelect.value === "ultra") playUltraEffect();
-    });
+    if (el.effortBtn && el.effortMenu) {
+        el.effortBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            toggleEffortMenu();
+        });
+        el.effortMenu.addEventListener("click", (event) => {
+            const option = event.target.closest(".effort-opt");
+            if (option) setEffort(option.dataset.effort);
+        });
+        document.addEventListener("click", (event) => {
+            if (el.effortMenu.hidden) return;
+            if (!el.effortMenu.contains(event.target) && !el.effortBtn.contains(event.target)) {
+                toggleEffortMenu(false);
+            }
+        });
+    }
     el.loadModelsBtn.addEventListener("click", loadModels);
     el.chooseFolderBtn.addEventListener("click", () => openFolderPicker("settings"));
     el.folderChip.addEventListener("click", () => {
@@ -1876,6 +2161,7 @@ function bindEvents() {
         const tag = (e.target.tagName || "").toLowerCase();
         const typing = tag === "input" || tag === "textarea" || e.target.isContentEditable;
         if (e.key === "Escape") {
+            if (el.effortMenu && !el.effortMenu.hidden) toggleEffortMenu(false);
             if (
                 el.statsDrawer.classList.contains("is-open") ||
                 el.settingsDrawer.classList.contains("is-open") ||
@@ -1904,8 +2190,12 @@ function init() {
         el.menuBtn.setAttribute("aria-label", tr("open_conversations"));
     }
     bindEvents();
+    syncUltra();
     connectSocket();
-    loadConversations();
+    loadConversations().then(() => {
+        const saved = savedActiveConversation();
+        if (saved) openConversation(saved);
+    });
     loadFolderDefaults();
     fetch("/api/running")
         .then((res) => res.json())

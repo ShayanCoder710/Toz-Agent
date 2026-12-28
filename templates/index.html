@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Variable.woff2', v='2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='14') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='17') }}">
 </head>
 <body>
     <a class="skip-link" href="#input">{{ t('skip_to_input') }}</a>
@@ -122,6 +122,20 @@
                         <i class="bi bi-image" aria-hidden="true"></i>
                     </button>
                     <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+                    <div class="effort-pick">
+                        <button type="button" class="effort-btn" id="effortBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="{{ t('effort_label') }}" title="{{ t('effort_label') }}">
+                            <i class="bi bi-lightning-charge-fill" aria-hidden="true"></i>
+                            <span id="effortBtnLabel">{{ t('effort_medium') }}</span>
+                            <i class="bi bi-chevron-up effort-caret" aria-hidden="true"></i>
+                        </button>
+                        <div class="effort-menu" id="effortMenu" role="listbox" aria-label="{{ t('effort_label') }}" hidden>
+                            <button type="button" class="effort-opt" role="option" data-effort="low"><span>{{ t('effort_low') }}</span><span class="effort-lv">LOW</span></button>
+                            <button type="button" class="effort-opt" role="option" data-effort="medium"><span>{{ t('effort_medium') }}</span><span class="effort-lv">MED</span></button>
+                            <button type="button" class="effort-opt" role="option" data-effort="high"><span>{{ t('effort_high') }}</span><span class="effort-lv">HIGH</span></button>
+                            <button type="button" class="effort-opt" role="option" data-effort="max"><span>{{ t('effort_max') }}</span><span class="effort-lv">MAX</span></button>
+                            <button type="button" class="effort-opt" role="option" data-effort="ultra"><span>{{ t('effort_ultra') }}</span><span class="effort-lv">ULTRA</span></button>
+                        </div>
+                    </div>
                     <label class="sr-only" for="input">{{ t('message_label') }}</label>
                     <textarea id="input" name="input" rows="1" maxlength="4000" placeholder="{{ t('placeholder') }}" autocomplete="off" spellcheck="true"></textarea>
                     <button type="submit" class="send-btn" id="sendBtn" aria-label="{{ t('send_message_aria') }}">
@@ -201,17 +215,6 @@
                     <datalist id="modelOptions"></datalist>
                 </div>
                 <div class="field">
-                    <label for="effortSelect">{{ t('effort_label') }}</label>
-                    <select id="effortSelect" name="effort">
-                        <option value="low">{{ t('effort_low') }}</option>
-                        <option value="medium">{{ t('effort_medium') }}</option>
-                        <option value="high">{{ t('effort_high') }}</option>
-                        <option value="max">{{ t('effort_max') }}</option>
-                        <option value="ultra">{{ t('effort_ultra') }}</option>
-                    </select>
-                    <p class="field-note">{{ t('effort_hint') }}</p>
-                </div>
-                <div class="field">
                     <label for="workspacePath">{{ t('workspace') }}</label>
                     <div class="model-row">
                         <input id="workspacePath" name="workspace" type="text" dir="ltr" autocomplete="off" spellcheck="false">
@@ -258,6 +261,6 @@
     <script>window.TOZ_LANG = {{ lang|tojson }}; window.TOZ_I18N = {{ js_i18n|tojson }};</script>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
-    <script type="module" src="{{ url_for('static', filename='js/app.js', v='13') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/app.js', v='17') }}"></script>
 </body>
 </html>

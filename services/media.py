@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -14,8 +15,9 @@ from pathlib import Path
 import config
 from .llm import ModelClient, ModelError
 
-VIDEO_POLL_SECONDS = 5
-VIDEO_MAX_WAIT = 240
+VIDEO_POLL_SECONDS = 2
+VIDEO_MAX_WAIT = 1800
+VIDEO_RATIOS = ("21:9", "16:9", "4:3", "1:1", "3:4", "9:16")
 
 
 class MediaError(Exception):
@@ -126,14 +128,90 @@ def _image_bytes(data):
     raise MediaError("image response has no b64_json or url")
 
 
+IMAGE_RATIOS = ("1:1", "3:4", "4:3", "16:9", "9:16", "2:3", "3:2", "21:9")
+
+
+def _image_tier(size):
+    text = str(size or "").strip().lower()
+    if text in ("1k", "2k", "3k", "4k"):
+        return text.upper()
+    match = re.match(r"^(\d{3,5})\s*[x*]\s*(\d{3,5})$", text)
+    if match:
+        largest = max(int(match.group(1)), int(match.group(2)))
+        if largest >= 3800:
+            return "4K"
+        if largest >= 2800:
+            return "3K"
+        if largest >= 1800:
+            return "2K"
+        return "1K"
+    return "1K"
+
+
+def _image_dimensions(data):
+    try:
+        if data[:8] == b"\x89PNG\r\n\x1a\n" and len(data) >= 24:
+            return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+        if data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 10:
+            return int.from_bytes(data[6:8], "little"), int.from_bytes(data[8:10], "little")
+        if data[:2] == b"\xff\xd8":
+            pos = 2
+            while pos + 9 < len(data):
+                if data[pos] != 0xFF:
+                    pos += 1
+                    continue
+                marker = data[pos + 1]
+                if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
+                    height = int.from_bytes(data[pos + 5 : pos + 7], "big")
+                    width = int.from_bytes(data[pos + 7 : pos + 9], "big")
+                    if width and height:
+                        return width, height
+                    break
+                if marker in (0xD8, 0xD9) or 0xD0 <= marker <= 0xD7:
+                    pos += 2
+                    continue
+                length = int.from_bytes(data[pos + 2 : pos + 4], "big")
+                if length < 2:
+                    break
+                pos += 2 + length
+    except Exception:
+        return 0, 0
+    return 0, 0
+
+
+def _image_ratio(data):
+    width, height = _image_dimensions(data)
+    if not width or not height:
+        return "1:1"
+    value = width / height
+    best = "1:1"
+    best_gap = None
+    for ratio in IMAGE_RATIOS:
+        a, b = ratio.split(":")
+        gap = abs(value - int(a) / int(b))
+        if best_gap is None or gap < best_gap:
+            best_gap = gap
+            best = ratio
+    return best
+
+
 def generate_image(settings, prompt, size="", model=""):
     client = _client(settings)
+    model_name = _pick_model(settings, model, config.IMAGE_MODEL, "image", "gpt-image-1")
     payload = {
-        "model": _pick_model(settings, model, config.IMAGE_MODEL, "image", "gpt-image-1"),
+        "model": model_name,
         "prompt": prompt,
         "n": 1,
     }
-    if size:
+    if model_name.lower().startswith("agnes"):
+        text = str(size or "").strip()
+        if text in IMAGE_RATIOS:
+            payload["size"] = "1K"
+            payload["ratio"] = text
+        else:
+            payload["size"] = _image_tier(text)
+        payload["extra_body"] = {"response_format": "url"}
+    elif size:
         payload["size"] = size
     try:
         with client._open("/images/generations", payload) as response:
@@ -170,8 +248,28 @@ def _multipart(fields, files):
 
 def edit_image(settings, prompt, image_bytes, filename, mime, size="", model=""):
     client = _client(settings)
+    model_name = _pick_model(settings, model, config.IMAGE_MODEL, "image", "gpt-image-1")
+    if model_name.lower().startswith("agnes"):
+        data_uri = f"data:{mime or 'image/png'};base64,{base64.b64encode(image_bytes).decode('ascii')}"
+        payload = {
+            "model": model_name,
+            "prompt": prompt,
+            "size": _image_tier(size),
+            "ratio": _image_ratio(image_bytes),
+            "n": 1,
+            "extra_body": {
+                "image": [data_uri],
+                "response_format": "b64_json",
+            },
+        }
+        try:
+            with client._open("/images/generations", payload) as response:
+                data = _read_json(response)
+        except Exception as exc:
+            raise MediaError(str(exc)) from exc
+        return _image_bytes(data)
     fields = {
-        "model": _pick_model(settings, model, config.IMAGE_MODEL, "image", "gpt-image-1"),
+        "model": model_name,
         "prompt": prompt,
         "n": "1",
     }
@@ -297,15 +395,164 @@ def generate_speech(settings, text, voice="", model=""):
         raise MediaError(f"{error}; {exc}") from exc
 
 
-def generate_video(settings, prompt, seconds=4, size="", model=""):
+def _pick_video_model(settings, explicit):
+    name = (explicit or config.VIDEO_MODEL or "").strip()
+    if name:
+        return name
+    try:
+        models = _client(settings).list_models()
+    except ModelError:
+        models = []
+    videos = sorted(item for item in models if "video" in item.lower())
+    for item in videos:
+        if "flash" in item.lower():
+            return item
+    if videos:
+        return videos[0]
+    return "sora-2"
+
+
+def _video_size(model_name, size):
+    raw = str(size or "").strip()
+    if not model_name.lower().startswith("agnes"):
+        return raw
+    if model_name.lower().startswith("agnes-video-3.0"):
+        return "1080P"
+    if not raw:
+        return "720P"
+    text = raw.lower()
+    match = re.match(r"^(\d{3,4})\s*[x*]\s*(\d{3,4})$", text)
+    if match:
+        small = min(int(match.group(1)), int(match.group(2)))
+        if small >= 2000:
+            return "2K"
+        if small >= 1400:
+            return "1080P"
+        return "720P"
+    upper = text.upper()
+    if upper in ("720P", "1080P", "1K", "2K"):
+        return upper
+    return "720P"
+
+
+def _video_url(data):
+    if not isinstance(data, dict):
+        return ""
+    for key in ("url", "video_url", "output_url"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    for key in ("data", "result", "output", "video"):
+        nested = data.get(key)
+        if isinstance(nested, dict):
+            found = _video_url(nested)
+            if found:
+                return found
+    return ""
+
+
+def _video_status(data):
+    if not isinstance(data, dict):
+        return ""
+    status = data.get("status")
+    if isinstance(status, str) and status.strip():
+        return status.strip().lower()
+    for key in ("data", "result", "output"):
+        nested = data.get(key)
+        if isinstance(nested, dict):
+            nested_status = _video_status(nested)
+            if nested_status:
+                return nested_status
+    return ""
+
+
+def _video_error(data):
+    if not isinstance(data, dict):
+        return ""
+    error = data.get("error") or data.get("message") or data.get("detail")
+    if isinstance(error, dict):
+        error = error.get("message") or error.get("reason")
+    return str(error)[:300] if error else ""
+
+
+def _poll_video(client, origin, video_id, model_name):
+    if origin:
+        query = urllib.parse.urlencode({"video_id": video_id, "model_name": model_name})
+        headers = {"Accept": "application/json", "User-Agent": "TozAgent/1.0"}
+        if client.api_key:
+            headers["Authorization"] = f"Bearer {client.api_key}"
+        request = urllib.request.Request(f"{origin}/agnesapi?{query}", headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                data = _read_json(response)
+            if isinstance(data, dict):
+                return data
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise MediaError(ModelClient._read_error(exc)) from exc
+        except (urllib.error.URLError, OSError, MediaError):
+            pass
+    try:
+        with client._open(f"/videos/{video_id}") as response:
+            data = _read_json(response)
+        if isinstance(data, dict):
+            return data
+    except ModelError:
+        pass
+    return None
+
+
+def _download_video(url, client):
+    headers = {"User-Agent": "TozAgent/1.0"}
+    if client.api_key:
+        headers["Authorization"] = f"Bearer {client.api_key}"
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            raw = response.read(200 * 1024 * 1024 + 1)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            return _download(url, limit=200 * 1024 * 1024)
+        raise MediaError(ModelClient._read_error(exc)) from exc
+    except Exception as exc:
+        raise MediaError(f"could not download video: {exc}") from exc
+    if len(raw) > 200 * 1024 * 1024:
+        raise MediaError("video file is too large")
+    if not raw:
+        raise MediaError("video file is empty")
+    return raw
+
+
+def generate_video(settings, prompt, seconds=5, size="", model="", aspect_ratio=""):
     client = _client(settings)
+    model_name = _pick_video_model(settings, model)
+    agnes = model_name.lower().startswith("agnes")
+    try:
+        length = int(seconds or 5)
+    except (TypeError, ValueError):
+        length = 5
+    if agnes:
+        length = max(4, min(12, length))
+    else:
+        length = max(1, min(60, length))
     payload = {
-        "model": _pick_model(settings, model, config.VIDEO_MODEL, "video", "sora-2"),
+        "model": model_name,
         "prompt": prompt,
-        "seconds": str(int(seconds)),
+        "seconds": str(length),
+        "n": 1,
     }
-    if size:
-        payload["size"] = size
+    if agnes:
+        payload["mode"] = "text"
+        chosen_size = _video_size(model_name, size)
+        if chosen_size:
+            payload["size"] = chosen_size
+        ratio = str(aspect_ratio or "").strip()
+        if ratio in VIDEO_RATIOS:
+            payload["aspect_ratio"] = ratio
+        elif not ratio:
+            payload["aspect_ratio"] = "16:9"
+    elif size:
+        payload["size"] = size.strip()
     try:
         with client._open("/videos", payload) as response:
             data = _read_json(response)
@@ -313,32 +560,31 @@ def generate_video(settings, prompt, seconds=4, size="", model=""):
         raise MediaError(str(exc)) from exc
     if not isinstance(data, dict):
         raise MediaError("video response is not valid")
-    if data.get("url"):
-        try:
-            return _download(data["url"], limit=200 * 1024 * 1024)
-        except Exception as exc:
-            raise MediaError(f"could not download video: {exc}") from exc
-    video_id = data.get("id")
+    url = _video_url(data)
+    if url and _video_status(data) in ("completed", "succeeded", "done", "success", ""):
+        return _download_video(url, client)
+    video_id = data.get("video_id") or data.get("id") or data.get("task_id")
     if not video_id:
-        raise MediaError("video response has no id")
+        raise MediaError(_video_error(data) or "video response has no video id")
+    parts = urllib.parse.urlsplit(client.base_url)
+    origin = f"{parts.scheme}://{parts.netloc}" if parts.scheme and parts.netloc else ""
     deadline = time.time() + VIDEO_MAX_WAIT
     while time.time() < deadline:
-        status = str(data.get("status") or "").lower()
-        if status in ("completed", "succeeded", "done"):
+        status = _video_status(data)
+        if status in ("completed", "succeeded", "done", "success"):
             break
         if status in ("failed", "error", "cancelled", "canceled"):
-            reason = data.get("error") or status
+            reason = _video_error(data) or status
             raise MediaError(f"video generation failed: {reason}")
         time.sleep(VIDEO_POLL_SECONDS)
-        try:
-            with client._open(f"/videos/{video_id}") as response:
-                data = _read_json(response)
-        except ModelError as exc:
-            raise MediaError(str(exc)) from exc
-        if not isinstance(data, dict):
-            raise MediaError("video status response is not valid")
+        polled = _poll_video(client, origin, str(video_id), model_name)
+        if polled is not None:
+            data = polled
     else:
         raise MediaError(f"video is still not ready after {VIDEO_MAX_WAIT}s")
+    url = _video_url(data)
+    if url:
+        return _download_video(url, client)
     try:
         with client._open(f"/videos/{video_id}/content") as response:
             raw = response.read(200 * 1024 * 1024)

@@ -51,6 +51,8 @@ INBOX_LOCK = threading.Lock()
 RUNNING = set()
 CANCEL_EVENTS = {}
 CANCEL_LOCK = threading.Lock()
+LIVE_STREAMS = {}
+LIVE_LOCK = threading.Lock()
 CONV_LOCKS = {}
 CONV_LOCKS_LOCK = threading.Lock()
 
@@ -693,39 +695,86 @@ def prepare_history(conversation_id, settings, lang, usage):
     return history, summary
 
 
+def live_init(conversation_id):
+    with LIVE_LOCK:
+        LIVE_STREAMS[conversation_id] = {"text": "", "tools": [], "pending": None}
+
+
+def live_clear(conversation_id):
+    with LIVE_LOCK:
+        LIVE_STREAMS.pop(conversation_id, None)
+
+
+def live_snapshot(conversation_id):
+    with LIVE_LOCK:
+        item = LIVE_STREAMS.get(conversation_id)
+        if item is None:
+            return None
+        pending = item.get("pending")
+        return {
+            "text": item["text"],
+            "tools": [dict(tool) for tool in item["tools"]],
+            "pending": dict(pending) if pending else None,
+        }
+
+
+def live_update(conversation_id, kind, data):
+    with LIVE_LOCK:
+        item = LIVE_STREAMS.get(conversation_id)
+        if item is None:
+            return
+        if kind == "text":
+            item["text"] += data
+        elif kind == "tool_start":
+            item["tools"].append(
+                {**data, "ok": None, "content": "", "diff": "", "media": []}
+            )
+        elif kind == "tool_end":
+            for tool in item["tools"]:
+                if tool.get("id") == data.get("id"):
+                    tool.update(
+                        {
+                            "ok": data.get("ok"),
+                            "content": data.get("content") or "",
+                            "diff": data.get("diff") or "",
+                            "media": data.get("media") or [],
+                        }
+                    )
+                    break
+        elif kind == "pending":
+            item["pending"] = data
+
+
 def emit_stream(room, conversation_id, event):
     kind = event.get("type")
     if kind == "text":
+        live_update(conversation_id, "text", event["delta"])
         socketio.emit(
             "stream_chunk",
             {"conversation_id": conversation_id, "delta": event["delta"]},
             to=room,
         )
     elif kind == "tool_start":
-        socketio.emit(
-            "tool_start",
-            {
-                "conversation_id": conversation_id,
-                "id": event["id"],
-                "name": event["name"],
-                "arguments": event["arguments"],
-            },
-            to=room,
-        )
+        payload = {
+            "conversation_id": conversation_id,
+            "id": event["id"],
+            "name": event["name"],
+            "arguments": event["arguments"],
+        }
+        live_update(conversation_id, "tool_start", payload)
+        socketio.emit("tool_start", payload, to=room)
     elif kind == "tool_end":
-        socketio.emit(
-            "tool_end",
-            {
-                "conversation_id": conversation_id,
-                "id": event["id"],
-                "name": event["name"],
-                "ok": event["ok"],
-                "content": event["content"],
-                "diff": event.get("diff") or "",
-                "media": event.get("media") or [],
-            },
-            to=room,
-        )
+        payload = {
+            "conversation_id": conversation_id,
+            "id": event["id"],
+            "name": event["name"],
+            "ok": event["ok"],
+            "content": event["content"],
+            "diff": event.get("diff") or "",
+            "media": event.get("media") or [],
+        }
+        live_update(conversation_id, "tool_end", payload)
+        socketio.emit("tool_end", payload, to=room)
 
 
 def store_reply(conversation_id, role, content, prompt_tokens=0, completion_tokens=0, attachments=None):
@@ -751,11 +800,9 @@ def wait_for_user(room, conversation_id, event_name, payload, timeout, cancel_ev
     item = {"event": threading.Event(), "result": None}
     with PENDING_LOCK:
         PENDING[token] = item
-    socketio.emit(
-        event_name,
-        {"conversation_id": conversation_id, "token": token, **payload},
-        to=room,
-    )
+    request_payload = {"conversation_id": conversation_id, "token": token, **payload}
+    live_update(conversation_id, "pending", {"event": event_name, "payload": request_payload})
+    socketio.emit(event_name, request_payload, to=room)
     cancelled = False
     if cancel_event is None:
         finished = item["event"].wait(timeout)
@@ -772,6 +819,7 @@ def wait_for_user(room, conversation_id, event_name, payload, timeout, cancel_ev
         finished = item["event"].is_set()
     with PENDING_LOCK:
         PENDING.pop(token, None)
+    live_update(conversation_id, "pending", None)
     if cancelled:
         return {"cancelled": True}
     return item["result"] if finished else None
@@ -811,6 +859,7 @@ def launch_turn(conversation_id, lang, runner):
 
 
 def finish_turn(conversation_id, lang):
+    live_clear(conversation_id)
     with INBOX_LOCK:
         leftover = INBOX.pop(conversation_id, [])
     with app.app_context():
@@ -888,6 +937,7 @@ def stream_reply(conversation_id, history, lang, user_id):
     fallback_history = history
     with CANCEL_LOCK:
         cancel_event = CANCEL_EVENTS.setdefault(conversation_id, threading.Event())
+    live_init(conversation_id)
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
     pieces = []
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
@@ -1113,6 +1163,7 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
 
 def stream_command(conversation_id, name, arg, lang, user_id, keep_message_id):
     room = f"conv-{conversation_id}"
+    live_init(conversation_id)
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
     with app.app_context():
         user = db.session.get(User, user_id)
@@ -1157,6 +1208,19 @@ def handle_join(data):
         owned = Conversation.query.filter_by(id=conversation_id, user_id=uid).first()
     if owned is not None:
         join_room(f"conv-{conversation_id}")
+        snapshot = live_snapshot(conversation_id)
+        if snapshot is not None:
+            socketio.emit(
+                "stream_snapshot",
+                {"conversation_id": conversation_id, "active": True, **snapshot},
+                to=request.sid,
+            )
+        else:
+            socketio.emit(
+                "stream_snapshot",
+                {"conversation_id": conversation_id, "active": False, "text": "", "tools": [], "pending": None},
+                to=request.sid,
+            )
 
 
 @socketio.on("leave")
