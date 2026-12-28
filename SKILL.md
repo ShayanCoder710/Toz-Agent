@@ -35,5 +35,8 @@ This file lists playbooks for Toz. Read only the skill you need with the `skill`
 - `clarify`: ask the user a question when a missing answer blocks the work.
 - `browser`: open a page in headless Chromium, run simple steps (click, fill, wait), read text, take a screenshot. Use it for pages that need JavaScript.
 - `generate_image`, `generate_speech`, `generate_video`: call the OpenAI-compatible media endpoints on the configured server. Files go to `generated/` by default. Optional env vars: `TOZ_IMAGE_MODEL`, `TOZ_TTS_MODEL`, `TOZ_VIDEO_MODEL`.
+- `web_search`: search the web for links and snippets. Use `fetch_url` or `browser` to read a result.
 - `fetch_url`: simple page download without JavaScript.
+- `edit_file` and `write_file` show a diff in the chat. After a change, the project formatter runs when the project has one (a local binary or a formatter config file). Set `TOZ_FORMATTER=1` to force global formatters or `TOZ_FORMATTER=0` to turn this off.
+- Long chats are summarized automatically, so older messages may come as a short summary.
 - Dangerous shell commands need the user's approval in the chat. If the user denies, stop and ask what to do.

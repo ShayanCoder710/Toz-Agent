@@ -1850,6 +1850,33 @@ html[dir="ltr"] .sidebar.is-open {
     color: var(--text);
 }
 
+.tool-result .diff-line {
+    display: block;
+    white-space: pre;
+}
+
+.tool-result .diff-add {
+    color: #9be29b;
+    background: rgba(120, 220, 120, 0.08);
+}
+
+.tool-result .diff-del {
+    color: #ff9d9d;
+    background: rgba(255, 120, 120, 0.08);
+}
+
+.tool-result .diff-hunk {
+    color: var(--amber);
+}
+
+.tool-result .diff-meta {
+    color: var(--faint);
+}
+
+.tool-result .diff-ctx {
+    color: var(--muted);
+}
+
 .ask-card {
     background: var(--panel);
     border: 1px solid var(--line-strong);

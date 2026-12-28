@@ -538,6 +538,7 @@ function toolIcon(name) {
         find_files: "bi-file-earmark-search",
         search_files: "bi-search",
         fetch_url: "bi-globe",
+        web_search: "bi-search",
         view_image: "bi-image",
         todo: "bi-check2-square",
         clarify: "bi-question-circle",
@@ -586,7 +587,28 @@ function handleToolStart({ conversation_id, id, name, arguments: rawArgs }) {
     scrollToBottom();
 }
 
-function handleToolEnd({ conversation_id, id, ok, content }) {
+function diffLineClass(line) {
+    if (line.startsWith("+++") || line.startsWith("---")) return "diff-meta";
+    if (line.startsWith("@@")) return "diff-hunk";
+    if (line.startsWith("+")) return "diff-add";
+    if (line.startsWith("-")) return "diff-del";
+    return "diff-ctx";
+}
+
+function renderToolResult(pre, content, diff) {
+    pre.textContent = "";
+    if (content) pre.append(document.createTextNode(content));
+    if (!diff) return;
+    if (content) pre.append(document.createTextNode("\n\n"));
+    for (const line of diff.split("\n")) {
+        const span = document.createElement("span");
+        span.className = `diff-line ${diffLineClass(line)}`;
+        span.textContent = line + "\n";
+        pre.append(span);
+    }
+}
+
+function handleToolEnd({ conversation_id, id, ok, content, diff }) {
     if (conversation_id !== state.activeId) return;
     const card = el.thread.querySelector(`.tool-call[data-id="${CSS.escape(id)}"]`);
     if (!card) return;
@@ -594,8 +616,8 @@ function handleToolEnd({ conversation_id, id, ok, content }) {
     const status = card.querySelector(".tool-status");
     if (status) status.textContent = ok ? tr("tool_done") : tr("tool_failed");
     const pre = card.querySelector(".tool-result");
-    if (pre) pre.textContent = content || "";
-    if (!ok) card.open = true;
+    if (pre) renderToolResult(pre, content, diff);
+    if (!ok || diff) card.open = true;
     scrollToBottom();
 }
 

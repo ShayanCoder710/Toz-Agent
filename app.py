@@ -78,6 +78,8 @@ class Conversation(db.Model):
     title = db.Column(db.String(120), nullable=False, default="گفتگوی تازه")
     workspace = db.Column(db.String(1000), nullable=False, default="")
     todos = db.Column(db.Text, nullable=False, default="[]")
+    summary = db.Column(db.Text, nullable=False, default="")
+    summary_upto_id = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     user = db.relationship("User", back_populates="conversations")
@@ -465,8 +467,8 @@ def generate_title(text, fallback):
     return clean[:42].rstrip() + "…"
 
 
-def build_history(rows):
-    history = []
+def clean_dialogue(rows):
+    dialogue = []
     for index, message in enumerate(rows):
         if message.role == "command":
             continue
@@ -476,12 +478,93 @@ def build_history(rows):
                 continue
         if message.role not in ("user", "assistant"):
             continue
-        history.append({"role": message.role, "content": message.content})
+        dialogue.append(message)
+    return dialogue
+
+
+def build_history(rows):
+    history = [
+        {"role": message.role, "content": message.content}
+        for message in clean_dialogue(rows)
+    ]
     if len(history) > config.MAX_HISTORY_MESSAGES:
         history = history[-config.MAX_HISTORY_MESSAGES :]
         while history and history[0]["role"] != "user":
             history.pop(0)
     return history
+
+
+def summarize_history(settings, text, lang, usage):
+    client = ModelClient(settings["base_url"], settings["api_key"], settings["model"])
+    language = "Persian (Farsi)" if lang == "fa" else "English"
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You summarize chat history for a coding agent. "
+                "Reply with the summary only, no preamble."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                f"Summarize the conversation below in {language}.\n"
+                "Keep facts, decisions, file paths, commands, open tasks and user preferences. "
+                "Use at most 8 short bullet points. Do not invent facts.\n\n"
+                + text[:16000]
+            ),
+        },
+    ]
+    summary = client.complete(messages, usage)
+    if not summary:
+        raise ModelError("empty summary")
+    return summary
+
+
+def prepare_history(conversation_id, settings, lang, usage):
+    with app.app_context():
+        conv = db.session.get(Conversation, conversation_id)
+        if conv is None:
+            return [], ""
+        dialogue = clean_dialogue(conv.messages)
+        summary = (conv.summary or "").strip()
+        upto = conv.summary_upto_id or 0
+        active = [m for m in dialogue if m.id > upto]
+        if len(active) > config.COMPACT_AFTER_MESSAGES:
+            recent = active[-config.KEEP_RECENT_MESSAGES :]
+            cutoff = recent[0].id if recent else None
+            old = [m for m in active if cutoff is None or m.id < cutoff]
+            if old:
+                lines = []
+                if summary:
+                    lines.append("Earlier summary:\n" + summary)
+                for message in old:
+                    who = "User" if message.role == "user" else "Assistant"
+                    body = (message.content or "").strip()
+                    if len(body) > 1500:
+                        body = body[:1500] + " ..."
+                    lines.append(f"{who}: {body}")
+                try:
+                    new_summary = summarize_history(
+                        settings, "\n\n".join(lines), lang, usage
+                    )
+                    summary = new_summary[: config.SUMMARY_MAX_CHARS]
+                    conv.summary = summary
+                    conv.summary_upto_id = old[-1].id
+                    db.session.commit()
+                    upto = conv.summary_upto_id
+                except Exception:
+                    db.session.rollback()
+        history = [
+            {"role": message.role, "content": message.content}
+            for message in active
+            if message.id > upto
+        ]
+    if len(history) > config.MAX_HISTORY_MESSAGES:
+        history = history[-config.MAX_HISTORY_MESSAGES :]
+        while history and history[0]["role"] != "user":
+            history.pop(0)
+    return history, summary
 
 
 def emit_stream(room, conversation_id, event):
@@ -512,6 +595,7 @@ def emit_stream(room, conversation_id, event):
                 "name": event["name"],
                 "ok": event["ok"],
                 "content": event["content"],
+                "diff": event.get("diff") or "",
             },
             to=room,
         )
@@ -552,8 +636,10 @@ def wait_for_user(room, conversation_id, event_name, payload, timeout):
 
 def stream_reply(conversation_id, history, lang, user_id):
     room = f"conv-{conversation_id}"
+    fallback_history = history
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
     pieces = []
+    usage = {"prompt_tokens": 0, "completion_tokens": 0}
 
     def emit_event(event):
         if event.get("type") == "text":
@@ -608,11 +694,15 @@ def stream_reply(conversation_id, history, lang, user_id):
         "load_todos": load_todos,
         "save_todos": save_todos,
     }
-    usage = {"prompt_tokens": 0, "completion_tokens": 0}
     try:
         if not settings["base_url"] or not settings["model"]:
             emit_event({"type": "text", "delta": translate(lang, "model_not_configured")})
         else:
+            try:
+                history, summary = prepare_history(conversation_id, settings, lang, usage)
+            except Exception:
+                history, summary = fallback_history, ""
+            settings = {**settings, "summary": summary}
             run_agent(settings, history, lang, emit_event, usage, hooks)
     except ModelError as exc:
         separator = "\n\n" if pieces else ""
@@ -888,6 +978,16 @@ def ensure_schema():
         with db.engine.begin() as connection:
             connection.execute(
                 text("ALTER TABLE conversations ADD COLUMN todos TEXT NOT NULL DEFAULT '[]'")
+            )
+    if "summary" not in conversation_columns:
+        with db.engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE conversations ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+            )
+    if "summary_upto_id" not in conversation_columns:
+        with db.engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE conversations ADD COLUMN summary_upto_id INTEGER NOT NULL DEFAULT 0")
             )
     message_columns = {col["name"] for col in inspector.get_columns("messages")}
     with db.engine.begin() as connection:

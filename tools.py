@@ -1,11 +1,15 @@
 import base64
+import difflib
 import fnmatch
+import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
@@ -167,6 +171,21 @@ TOOL_SPECS = [
                     "url": {"type": "string", "description": "URL to fetch."},
                 },
                 "required": ["url"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_search",
+            "description": "Search the web and return result titles, links and short snippets. Use fetch_url on a link to read the full page.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search words."},
+                    "max_results": {"type": "integer", "description": "Number of results (default 5, max 10)."},
+                },
+                "required": ["query"],
             },
         },
     },
@@ -451,6 +470,131 @@ def tool_read_file(root, args):
     return numbered or "[empty file]"
 
 
+def make_diff(root, path, before, after, limit=6000):
+    if before == after:
+        return ""
+    try:
+        rel = path.relative_to(root).as_posix()
+    except ValueError:
+        rel = str(path)
+    lines = difflib.unified_diff(
+        before.splitlines(),
+        after.splitlines(),
+        fromfile=f"a/{rel}",
+        tofile=f"b/{rel}",
+        lineterm="",
+    )
+    text = "\n".join(lines)
+    if len(text) > limit:
+        text = text[:limit].rstrip() + "\n... [diff truncated]"
+    return text
+
+
+FORMATTERS = {
+    ".py": [("black", []), ("ruff", ["format"])],
+    ".js": [("prettier", ["--write"])],
+    ".jsx": [("prettier", ["--write"])],
+    ".ts": [("prettier", ["--write"])],
+    ".tsx": [("prettier", ["--write"])],
+    ".json": [("prettier", ["--write"])],
+    ".css": [("prettier", ["--write"])],
+    ".scss": [("prettier", ["--write"])],
+    ".html": [("prettier", ["--write"])],
+    ".md": [("prettier", ["--write"])],
+    ".go": [("gofmt", ["-w"])],
+    ".rs": [("rustfmt", [])],
+}
+
+PROJECT_FORMAT_CONFIGS = {
+    ".py": ["pyproject.toml", "setup.cfg", "ruff.toml", ".ruff.toml"],
+    ".js": [".prettierrc", ".prettierrc.json", ".prettierrc.js", "prettier.config.js"],
+    ".ts": [".prettierrc", ".prettierrc.json", ".prettierrc.js", "prettier.config.js"],
+    ".rs": ["rustfmt.toml", ".rustfmt.toml"],
+    ".go": ["go.mod"],
+}
+
+
+def find_formatter(root, name):
+    candidates = [
+        root / "node_modules" / ".bin" / name,
+        root / ".venv" / "bin" / name,
+        root / "venv" / "bin" / name,
+    ]
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def project_has_formatter_config(root, suffix):
+    names = list(PROJECT_FORMAT_CONFIGS.get(suffix, []))
+    if suffix in (".js", ".jsx", ".ts", ".tsx", ".json", ".css", ".scss", ".html", ".md"):
+        package = root / "package.json"
+        if package.is_file():
+            try:
+                if '"prettier"' in package.read_text(encoding="utf-8", errors="replace"):
+                    return True
+            except OSError:
+                pass
+    if suffix == ".py":
+        pyproject = root / "pyproject.toml"
+        if pyproject.is_file():
+            try:
+                text = pyproject.read_text(encoding="utf-8", errors="replace")
+                if "[tool.black]" in text or "[tool.ruff" in text:
+                    return True
+            except OSError:
+                pass
+    return any((root / name).is_file() for name in names)
+
+
+def format_file(root, path):
+    mode = str(config.AUTO_FORMAT or "auto").strip().lower()
+    if mode in ("0", "false", "no", "off"):
+        return ""
+    commands = FORMATTERS.get(path.suffix.lower())
+    if not commands:
+        return ""
+    suffix = path.suffix.lower()
+    use_global = mode in ("1", "true", "yes", "on") or project_has_formatter_config(root, suffix)
+    for name, base_args in commands:
+        executable = find_formatter(root, name)
+        if executable is None and use_global:
+            executable = shutil.which(name)
+            if executable is None and name == "black":
+                local_black = Path.home() / ".local" / "bin" / "black"
+                if local_black.is_file() and os.access(local_black, os.X_OK):
+                    executable = str(local_black)
+        if executable is None:
+            continue
+        try:
+            proc = subprocess.run(
+                [executable, *base_args, str(path)],
+                cwd=str(root),
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if proc.returncode == 0:
+            return name
+    return ""
+
+
+def finish_file_write(root, path, content):
+    path.write_text(content, encoding="utf-8")
+    formatted_with = format_file(root, path)
+    after = content
+    if formatted_with:
+        try:
+            after = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            after = content
+    return after, formatted_with
+
+
 def tool_write_file(root, args):
     path = resolve_path(root, args.get("path"))
     if path == root:
@@ -458,9 +602,19 @@ def tool_write_file(root, args):
     content = args.get("content")
     if not isinstance(content, str):
         content = ""
+    before = ""
+    if path.is_file():
+        try:
+            before = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            before = ""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
-    return f"wrote {len(content)} characters to {path.relative_to(root)}"
+    after, formatted_with = finish_file_write(root, path, content)
+    diff = make_diff(root, path, before, after)
+    text = f"wrote {len(after)} characters to {path.relative_to(root)}"
+    if formatted_with:
+        text += f" (formatted with {formatted_with})"
+    return {"text": text, "diff": diff}
 
 
 def tool_edit_file(root, args):
@@ -475,6 +629,7 @@ def tool_edit_file(root, args):
     if not edits:
         raise ToolError("old_text is required")
     content = path.read_text(encoding="utf-8", errors="replace")
+    original = content
     applied = 0
     for index, edit in enumerate(edits, start=1):
         old_text = edit.get("old_text")
@@ -495,7 +650,18 @@ def tool_edit_file(root, args):
             content = content.replace(old_text, new_text, 1)
             applied += 1
     path.write_text(content, encoding="utf-8")
-    return f"edited {path.relative_to(root)} ({applied} change{'s' if applied != 1 else ''})"
+    formatted_with = format_file(root, path)
+    after = content
+    if formatted_with:
+        try:
+            after = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            after = content
+    diff = make_diff(root, path, original, after)
+    text = f"edited {path.relative_to(root)} ({applied} change{'s' if applied != 1 else ''})"
+    if formatted_with:
+        text += f" (formatted with {formatted_with})"
+    return {"text": text, "diff": diff}
 
 
 def tool_list_directory(root, args):
@@ -642,6 +808,90 @@ def tool_fetch_url(root, args):
         extractor.feed(text)
         text = extractor.text()
     return text.strip() or "[empty page]"
+
+
+def clean_html_text(value):
+    text = re.sub(r"<[^>]+>", " ", value or "")
+    return " ".join(html.unescape(text).split())
+
+
+def decode_bing_url(url):
+    parsed = urllib.parse.urlparse(url)
+    if "bing.com" not in parsed.netloc or not parsed.path.startswith("/ck/a"):
+        return url
+    query = urllib.parse.parse_qs(parsed.query)
+    raw = (query.get("u") or [""])[0]
+    if raw.startswith("a1"):
+        raw = raw[2:]
+    try:
+        decoded = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode(
+            "utf-8", "replace"
+        )
+    except Exception:
+        return url
+    return decoded if decoded.startswith("http") else url
+
+
+def parse_bing_results(body, limit):
+    blocks = re.findall(r'<li class="b_algo".*?</li>', body, re.S)
+    results = []
+    for block in blocks:
+        match = re.search(
+            r'<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S
+        )
+        if match is None:
+            continue
+        title = clean_html_text(match.group(2))
+        url = decode_bing_url(html.unescape(match.group(1)))
+        if not title or not url.startswith("http"):
+            continue
+        paragraph = re.search(r"<p[^>]*>(.*?)</p>", block, re.S)
+        snippet = clean_html_text(paragraph.group(1)) if paragraph else ""
+        if not snippet:
+            snippet = clean_html_text(
+                re.sub(r"<h2[^>]*>.*?</h2>", " ", block, flags=re.S)
+            )[:220]
+        results.append(
+            {"title": title[:160], "url": url, "snippet": snippet[:300]}
+        )
+        if len(results) >= limit:
+            break
+    return results
+
+
+def tool_web_search(root, args):
+    query = str(args.get("query") or "").strip()
+    if not query:
+        raise ToolError("query is required")
+    limit = max(1, min(to_int(args.get("max_results"), 5), 10))
+    url = "https://www.bing.com/search?" + urllib.parse.urlencode(
+        {"q": query, "setlang": "en"}
+    )
+    request = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:124.0) Gecko/20100101 Firefox/124.0",
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            body = response.read(MAX_FETCH_BYTES).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        raise ToolError(f"search failed: HTTP {exc.code}")
+    except urllib.error.URLError as exc:
+        raise ToolError(f"search failed: {exc.reason}")
+    except TimeoutError:
+        raise ToolError("search timed out")
+    results = parse_bing_results(body, limit)
+    if not results:
+        raise ToolError("search returned no results; the search page may be blocked")
+    lines = []
+    for index, item in enumerate(results, start=1):
+        lines.append(f"{index}. {item['title']}\n   {item['url']}")
+        if item["snippet"]:
+            lines.append(f"   {item['snippet']}")
+    return "\n".join(lines)
 
 
 def tool_view_image(root, args):
@@ -889,6 +1139,7 @@ HANDLERS = {
     "find_files": tool_find_files,
     "search_files": tool_search_files,
     "fetch_url": tool_fetch_url,
+    "web_search": tool_web_search,
     "view_image": tool_view_image,
 }
 
@@ -909,7 +1160,7 @@ def execute_tool(root, name, arguments, session=None):
     handler = HANDLERS.get(name)
     session_handler = SESSION_HANDLERS.get(name)
     if handler is None and session_handler is None:
-        return False, f"error: unknown tool {name}", []
+        return False, f"error: unknown tool {name}", [], ""
     try:
         if handler is not None:
             result = handler(root, args)
@@ -918,9 +1169,10 @@ def execute_tool(root, name, arguments, session=None):
         if isinstance(result, dict):
             text = truncate(str(result.get("text") or ""))
             attachments = result.get("attachments") or []
-            return True, text, attachments
-        return True, truncate(str(result)), []
+            diff = str(result.get("diff") or "")
+            return True, text, attachments, diff
+        return True, truncate(str(result)), [], ""
     except ToolError as exc:
-        return False, f"error: {exc}", []
+        return False, f"error: {exc}", [], ""
     except Exception as exc:
-        return False, f"error: {type(exc).__name__}: {exc}", []
+        return False, f"error: {type(exc).__name__}: {exc}", [], ""

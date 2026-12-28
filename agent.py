@@ -25,6 +25,7 @@ How to work:
 Images and media:
 - Use view_image to look at an image file when it helps (screenshots, diagrams, photos, UI bugs).
 - To generate media, use generate_image, generate_speech or generate_video. Tell the user the saved file path.
+- Use web_search to find links, then fetch_url or browser to read them.
 - Use browser for pages that need JavaScript. Use fetch_url for simple pages.
 
 Memory, skills and planning:
@@ -118,6 +119,14 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
             ),
         }
     ]
+    summary = str(settings.get("summary") or "").strip()
+    if summary:
+        messages.append(
+            {
+                "role": "system",
+                "content": "Summary of earlier messages in this chat:\n" + summary,
+            }
+        )
     for message in history:
         messages.append({"role": message["role"], "content": message["content"]})
 
@@ -207,10 +216,16 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
                     "Stop and ask the user how to continue."
                 )
                 attachments = []
+                diff = ""
             elif arguments is None:
-                ok, output, attachments = False, "error: arguments are not valid JSON object", []
+                ok, output, attachments, diff = (
+                    False,
+                    "error: arguments are not valid JSON object",
+                    [],
+                    "",
+                )
             else:
-                ok, output, attachments = execute_tool(root, name, arguments, session)
+                ok, output, attachments, diff = execute_tool(root, name, arguments, session)
             emit(
                 {
                     "type": "tool_end",
@@ -218,6 +233,7 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
                     "name": name,
                     "ok": ok,
                     "content": truncate(output, 4000),
+                    "diff": truncate(diff, 6000) if diff else "",
                 }
             )
             messages.append(

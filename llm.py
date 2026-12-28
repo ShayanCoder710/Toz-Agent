@@ -113,6 +113,18 @@ class ModelClient:
                 models.append(item)
         return sorted(set(models))
 
+    def complete(self, messages, usage=None):
+        parts = []
+        for kind, value in self.stream_chat(messages):
+            if kind == "text":
+                parts.append(value)
+            elif kind == "usage" and isinstance(usage, dict):
+                usage["prompt_tokens"] = usage.get("prompt_tokens", 0) + value["prompt_tokens"]
+                usage["completion_tokens"] = (
+                    usage.get("completion_tokens", 0) + value["completion_tokens"]
+                )
+        return "".join(parts).strip()
+
     def stream_chat(self, messages, tools=None):
         if not self.model:
             raise ModelError("model name is missing")
