@@ -63,6 +63,7 @@ class UserSettings(db.Model):
     api_key = db.Column(db.String(500), nullable=False, default="")
     model = db.Column(db.String(200), nullable=False, default="")
     workspace = db.Column(db.String(1000), nullable=False, default="")
+    effort = db.Column(db.String(16), nullable=False, default="medium")
     language = db.Column(db.String(8), nullable=False, default="")
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 

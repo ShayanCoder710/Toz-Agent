@@ -50,6 +50,7 @@ const el = {
     modelOptions: $("#modelOptions"),
     loadModelsBtn: $("#loadModelsBtn"),
     workspacePath: $("#workspacePath"),
+    effortSelect: $("#effortSelect"),
     modelState: $("#modelState"),
     modelStateText: $("#modelStateText"),
     cmdMenu: $("#cmdMenu"),
@@ -1502,6 +1503,20 @@ function closeStats() {
     el.statsBtn.focus();
 }
 
+function syncUltra() {
+    const ultra = Boolean(el.effortSelect && el.effortSelect.value === "ultra");
+    document.body.classList.toggle("is-ultra", ultra);
+}
+
+function playUltraEffect() {
+    const burst = document.createElement("div");
+    burst.className = "ultra-burst";
+    burst.setAttribute("aria-hidden", "true");
+    burst.innerHTML = '<span class="ultra-ring"></span><span class="ultra-label">ULTRA</span>';
+    document.body.append(burst);
+    window.setTimeout(() => burst.remove(), 1800);
+}
+
 async function openSettings() {
     showDrawer(el.settingsDrawer, el.settingsClose);
     try {
@@ -1510,6 +1525,8 @@ async function openSettings() {
         el.apiKey.value = data.api_key || "";
         el.modelName.value = data.model || "";
         el.workspacePath.value = data.workspace || "";
+        el.effortSelect.value = data.effort || "medium";
+        syncUltra();
     } catch (err) {
         toast(err.message, "error");
     }
@@ -1538,12 +1555,15 @@ async function saveSettings(event) {
                 api_key: el.apiKey.value.trim(),
                 model: el.modelName.value.trim(),
                 workspace: el.workspacePath.value.trim(),
+                effort: el.effortSelect.value,
             }),
         });
         el.baseUrl.value = saved.base_url || "";
         el.apiKey.value = saved.api_key || "";
         el.modelName.value = saved.model || "";
         el.workspacePath.value = saved.workspace || "";
+        el.effortSelect.value = saved.effort || "medium";
+        syncUltra();
         state.defaultWorkspace = saved.workspace || "";
         refreshFolderChip();
         updateModelState(saved.base_url && saved.model ? saved.model : "");
@@ -1794,6 +1814,10 @@ function bindEvents() {
     el.settingsBtn.addEventListener("click", openSettings);
     el.settingsClose.addEventListener("click", closeSettings);
     el.settingsForm.addEventListener("submit", saveSettings);
+    el.effortSelect.addEventListener("change", () => {
+        syncUltra();
+        if (el.effortSelect.value === "ultra") playUltraEffect();
+    });
     el.loadModelsBtn.addEventListener("click", loadModels);
     el.chooseFolderBtn.addEventListener("click", () => openFolderPicker("settings"));
     el.folderChip.addEventListener("click", () => {

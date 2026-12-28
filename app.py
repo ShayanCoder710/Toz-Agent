@@ -188,11 +188,15 @@ def load_settings(user_id):
     workspace = os.path.abspath(os.path.expanduser(workspace))
     if not os.path.isdir(workspace):
         workspace = BASE_DIR
+    effort = ((getattr(row, "effort", "") if row else "") or config.DEFAULT_EFFORT).strip().lower()
+    if effort not in config.EFFORT_LEVELS:
+        effort = config.DEFAULT_EFFORT
     return {
         "base_url": (row.base_url if row else "") or config.DEFAULT_BASE_URL,
         "api_key": (row.api_key if row else "") or config.DEFAULT_API_KEY,
         "model": (row.model if row else "") or config.DEFAULT_MODEL,
         "workspace": workspace,
+        "effort": effort,
     }
 
 
@@ -201,7 +205,7 @@ def save_settings(user_id, values):
     if row is None:
         row = UserSettings(user_id=user_id)
         db.session.add(row)
-    for field in ("base_url", "api_key", "model", "workspace"):
+    for field in ("base_url", "api_key", "model", "workspace", "effort"):
         if field in values:
             setattr(row, field, values[field])
     row.updated_at = utcnow()
@@ -288,6 +292,9 @@ def update_settings():
     api_key = str(payload.get("api_key", current["api_key"]) or "").strip()
     model = str(payload.get("model", current["model"]) or "").strip()[:200]
     raw_workspace = str(payload.get("workspace", current["workspace"]) or "").strip()
+    effort = str(payload.get("effort", current.get("effort", config.DEFAULT_EFFORT)) or "").strip().lower()
+    if effort not in config.EFFORT_LEVELS:
+        return jsonify({"error": t("effort_invalid")}), 400
     if base_url and not base_url.startswith(("http://", "https://")):
         return jsonify({"error": t("url_invalid")}), 400
     workspace = os.path.abspath(os.path.expanduser(raw_workspace)) if raw_workspace else BASE_DIR
@@ -300,6 +307,7 @@ def update_settings():
             "api_key": api_key,
             "model": model,
             "workspace": workspace,
+            "effort": effort,
         },
     )
     return jsonify(saved)
@@ -617,7 +625,9 @@ def build_history(rows):
 
 
 def summarize_history(settings, text, lang, usage):
-    client = ModelClient(settings["base_url"], settings["api_key"], settings["model"])
+    client = ModelClient(
+        settings["base_url"], settings["api_key"], settings["model"], effort=settings.get("effort") or ""
+    )
     language = "Persian (Farsi)" if lang == "fa" else "English"
     messages = [
         {
@@ -1343,6 +1353,12 @@ def handle_send_message(data):
 
 def ensure_schema():
     inspector = sa_inspect(db.engine)
+    settings_columns = {col["name"] for col in inspector.get_columns("user_settings")}
+    if "effort" not in settings_columns:
+        with db.engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE user_settings ADD COLUMN effort VARCHAR(16) NOT NULL DEFAULT 'medium'")
+            )
     conversation_columns = {col["name"] for col in inspector.get_columns("conversations")}
     if "workspace" not in conversation_columns:
         with db.engine.begin() as connection:

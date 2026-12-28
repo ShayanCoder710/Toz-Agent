@@ -41,6 +41,11 @@ MAX_CHAT_IMAGES = 4
 APPROVAL_TIMEOUT = 180
 CLARIFY_TIMEOUT = 600
 
+EFFORT_LEVELS = ("low", "medium", "high", "max", "ultra")
+DEFAULT_EFFORT = os.environ.get("TOZ_EFFORT", "medium").strip().lower()
+if DEFAULT_EFFORT not in EFFORT_LEVELS:
+    DEFAULT_EFFORT = "medium"
+
 IMAGE_MODEL = os.environ.get("TOZ_IMAGE_MODEL", "")
 TTS_MODEL = os.environ.get("TOZ_TTS_MODEL", "")
 VIDEO_MODEL = os.environ.get("TOZ_VIDEO_MODEL", "")

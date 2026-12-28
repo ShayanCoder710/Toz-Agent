@@ -1208,6 +1208,122 @@ html[dir="ltr"] .eggy {
     color: var(--faint);
 }
 
+.field select {
+    width: 100%;
+    height: 44px;
+    padding: 0 13px;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 15px;
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.field select:focus {
+    outline: none;
+    border-color: var(--amber);
+    box-shadow: 0 0 0 3px var(--amber-soft);
+}
+
+.field-note {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.7;
+    color: var(--faint);
+}
+
+body.is-ultra #effortSelect {
+    border-color: #ff8a1f;
+    box-shadow: 0 0 0 3px rgba(255, 122, 24, 0.22), 0 0 18px rgba(255, 45, 149, 0.25);
+}
+
+body.is-ultra .send-btn {
+    color: #fff;
+    background: linear-gradient(120deg, #ffd166, #ff7a18, #ff2d95, #7c4dff, #22d3ee, #ffd166);
+    background-size: 300% 100%;
+    animation: ultra-flow 3.2s linear infinite;
+    box-shadow: 0 0 16px rgba(255, 122, 24, 0.55);
+}
+
+.ultra-burst {
+    position: fixed;
+    inset: 0;
+    z-index: 140;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.ultra-burst::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(circle at center, rgba(255, 145, 0, 0.32), rgba(255, 45, 149, 0.16) 38%, transparent 68%);
+    animation: ultra-flash 1.7s ease-out forwards;
+}
+
+.ultra-ring {
+    position: absolute;
+    width: 32vmin;
+    height: 32vmin;
+    border: 5px solid rgba(255, 255, 255, 0.85);
+    border-radius: 50%;
+    box-shadow: 0 0 30px rgba(255, 122, 24, 0.6);
+    animation: ultra-ring 1.4s ease-out forwards;
+}
+
+.ultra-label {
+    position: relative;
+    font-family: var(--ltr-font);
+    font-size: clamp(42px, 11vw, 120px);
+    font-weight: 900;
+    letter-spacing: 0.16em;
+    background: linear-gradient(90deg, #ffd166, #ff5f1f, #ff2d95, #7c4dff, #22d3ee, #ffd166);
+    background-size: 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: ultra-label 1.7s cubic-bezier(0.2, 0.8, 0.2, 1) forwards, ultra-flow 1s linear infinite;
+}
+
+@keyframes ultra-flash {
+    0% { opacity: 0; }
+    15% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+@keyframes ultra-ring {
+    0% { transform: scale(0.2); opacity: 0.95; border-width: 7px; }
+    100% { transform: scale(7); opacity: 0; border-width: 1px; }
+}
+
+@keyframes ultra-label {
+    0% { transform: scale(0.4) rotate(-8deg); opacity: 0; filter: blur(10px); }
+    35% { transform: scale(1.08) rotate(2deg); opacity: 1; filter: blur(0); }
+    75% { transform: scale(1) rotate(0); opacity: 1; }
+    100% { transform: scale(1.35) rotate(0); opacity: 0; filter: blur(8px); }
+}
+
+@keyframes ultra-flow {
+    to { background-position: 300% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    body.is-ultra .send-btn,
+    .ultra-label {
+        animation: none;
+    }
+
+    .ultra-burst::before,
+    .ultra-ring {
+        animation-duration: 0.6s;
+    }
+}
+
 .auth-submit {
     display: flex;
     align-items: center;

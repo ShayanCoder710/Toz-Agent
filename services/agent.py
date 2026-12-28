@@ -145,7 +145,9 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
     usage.setdefault("completion_tokens", 0)
     hooks = hooks or {}
     root = workspace_root(settings["workspace"])
-    client = ModelClient(settings["base_url"], settings["api_key"], settings["model"])
+    client = ModelClient(
+        settings["base_url"], settings["api_key"], settings["model"], effort=settings.get("effort") or ""
+    )
     session = {"hooks": hooks, "settings": settings}
     os_name, shell = system_info()
     messages = [

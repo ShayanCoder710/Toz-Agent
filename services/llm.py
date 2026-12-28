@@ -41,12 +41,13 @@ def normalize_base_url(value):
 
 
 class ModelClient:
-    def __init__(self, base_url, api_key, model, timeout=300, attempts=RETRY_ATTEMPTS):
+    def __init__(self, base_url, api_key, model, timeout=300, attempts=RETRY_ATTEMPTS, effort=""):
         self.base_url = normalize_base_url(base_url)
         self.api_key = (api_key or "").strip()
         self.model = (model or "").strip()
         self.timeout = timeout
         self.attempts = max(1, attempts)
+        self.effort = (effort or "").strip().lower()
 
     def _headers(self, has_body):
         headers = {"Accept": "application/json"}
@@ -128,12 +129,36 @@ class ModelClient:
     def stream_chat(self, messages, tools=None):
         if not self.model:
             raise ModelError("model name is missing")
+        efforts = [""]
+        if self.effort:
+            efforts = [self.effort]
+            if self.effort in ("max", "ultra"):
+                efforts.append("high")
+            efforts.append("")
+        last_error = None
+        for effort in efforts:
+            try:
+                yield from self._stream_chat_once(messages, tools, effort)
+                return
+            except ModelError as exc:
+                message = str(exc).lower()
+                if not effort or not any(
+                    word in message for word in ("effort", "unsupported", "unknown", "invalid", "extra")
+                ):
+                    raise
+                last_error = exc
+        if last_error is not None:
+            raise last_error
+
+    def _stream_chat_once(self, messages, tools, effort):
         payload = {
             "model": self.model,
             "messages": messages,
             "stream": True,
             "stream_options": {"include_usage": True},
         }
+        if effort:
+            payload["reasoning_effort"] = effort
         if tools:
             payload["tools"] = tools
         attempts = self.attempts
