@@ -1,14 +1,17 @@
 import json
+import os
+import platform
+import shutil
 
 import config
 import memory
 from llm import ModelClient, ModelError
 from tools import TOOL_SPECS, dangerous_reason, execute_tool, truncate, workspace_root
 
-SYSTEM_PROMPT = """You are Toz, an AI coding agent on the user's Linux laptop. You work inside one project folder and use tools to inspect files, change code, run commands and look at images.
+SYSTEM_PROMPT = """You are Toz, an AI coding agent on the user's computer. You work inside one project folder and use tools to inspect files, change code, run commands and look at images.
 
 Project folder: {workspace}
-OS: Linux. Shell: bash.
+OS: {os_name}. Shell: {shell}.
 
 Memory (persistent notes, edit them with the memory tool):
 {memory}
@@ -45,6 +48,13 @@ Answer style:
 
 def language_name(lang):
     return "Persian (Farsi)" if lang == "fa" else "English"
+
+
+def system_info():
+    if os.name == "nt":
+        shell = "PowerShell" if shutil.which("pwsh") or shutil.which("powershell") else "cmd"
+        return "Windows", shell
+    return platform.system() or "Linux", "bash"
 
 
 def parse_arguments(raw):
@@ -109,11 +119,14 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
     root = workspace_root(settings["workspace"])
     client = ModelClient(settings["base_url"], settings["api_key"], settings["model"])
     session = {"hooks": hooks, "settings": settings}
+    os_name, shell = system_info()
     messages = [
         {
             "role": "system",
             "content": SYSTEM_PROMPT.format(
                 workspace=str(root),
+                os_name=os_name,
+                shell=shell,
                 lang_name=language_name(lang),
                 memory=memory.snapshot() or "(empty)",
             ),

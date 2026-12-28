@@ -40,11 +40,11 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "run_command",
-            "description": "Run a bash command in the project folder. Returns stdout, stderr and exit code.",
+            "description": "Run a shell command in the project folder. Returns stdout, stderr and exit code.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "command": {"type": "string", "description": "Bash command."},
+                    "command": {"type": "string", "description": "Shell command."},
                     "timeout": {
                         "type": "integer",
                         "description": f"Timeout in seconds (max {config.TOOL_TIMEOUT}).",
@@ -375,6 +375,11 @@ DANGEROUS_PATTERNS = [
     (r"\bkill\s+-9\b|\bkillall\b|\bpkill\b", "force kill processes"),
     (r"\b(?:crontab\s+-r|useradd|userdel|passwd)\b", "change system accounts or scheduled jobs"),
     (r">\s*/dev/(?:sd|nvme|mmcblk)|>\s*/etc/", "overwrite a system file"),
+    (r"\b(?:rd|rmdir)\s+/s\b", "recursive delete"),
+    (r"\bdel\s+(?:/[a-zA-Z]+\s+)*/[a-zA-Z]*[sqf]", "recursive or forced delete"),
+    (r"\bformat\s+[a-zA-Z]:", "disk write or format"),
+    (r"\b(?:Remove-Item|ri|rm)\b[^;&|]*-(?:Recurse|Force|r|fo)\b", "recursive or forced delete"),
+    (r"\bStop-Computer\b|\bRestart-Computer\b", "shut down the machine"),
 ]
 
 
@@ -418,6 +423,16 @@ def to_int(value, default):
         return default
 
 
+def shell_command(command):
+    if os.name == "nt":
+        for name in ("pwsh", "powershell"):
+            path = shutil.which(name)
+            if path:
+                return [path, "-NoProfile", "-Command", command]
+        return [os.environ.get("COMSPEC") or "cmd.exe", "/c", command]
+    return ["bash", "-lc", command]
+
+
 def tool_run_command(root, args):
     command = str(args.get("command") or "").strip()
     if not command:
@@ -425,7 +440,7 @@ def tool_run_command(root, args):
     timeout = max(1, min(to_int(args.get("timeout"), 60), config.TOOL_TIMEOUT))
     try:
         proc = subprocess.run(
-            ["bash", "-lc", command],
+            shell_command(command),
             cwd=str(root),
             capture_output=True,
             text=True,
@@ -515,11 +530,21 @@ PROJECT_FORMAT_CONFIGS = {
 
 
 def find_formatter(root, name):
-    candidates = [
-        root / "node_modules" / ".bin" / name,
-        root / ".venv" / "bin" / name,
-        root / "venv" / "bin" / name,
-    ]
+    if os.name == "nt":
+        candidates = [
+            root / "node_modules" / ".bin" / (name + ".cmd"),
+            root / "node_modules" / ".bin" / (name + ".exe"),
+            root / ".venv" / "Scripts" / (name + ".exe"),
+            root / ".venv" / "Scripts" / (name + ".cmd"),
+            root / "venv" / "Scripts" / (name + ".exe"),
+            root / "venv" / "Scripts" / (name + ".cmd"),
+        ]
+    else:
+        candidates = [
+            root / "node_modules" / ".bin" / name,
+            root / ".venv" / "bin" / name,
+            root / "venv" / "bin" / name,
+        ]
     for candidate in candidates:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
@@ -567,9 +592,12 @@ def format_file(root, path):
                     executable = str(local_black)
         if executable is None:
             continue
+        argv = [executable, *base_args, str(path)]
+        if os.name == "nt" and executable.lower().endswith((".cmd", ".bat")):
+            argv = [os.environ.get("COMSPEC") or "cmd.exe", "/c", *argv]
         try:
             proc = subprocess.run(
-                [executable, *base_args, str(path)],
+                argv,
                 cwd=str(root),
                 capture_output=True,
                 text=True,
