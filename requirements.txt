@@ -1,3 +1,9 @@
 flask
 flask-socketio
 flask-sqlalchemy
+python-docx
+python-pptx
+pypdf
+reportlab
+arabic-reshaper
+python-bidi

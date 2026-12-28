@@ -15,6 +15,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import config
+from . import documents
 from . import media
 from . import memory
 
@@ -375,6 +376,69 @@ TOOL_SPECS = [
                     "model": {"type": "string", "description": "Video model name. Optional."},
                 },
                 "required": ["prompt"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "create_document",
+            "description": "Create a Word (.docx), PowerPoint (.pptx) or PDF (.pdf) file from Markdown text. Headings (#, ##), bullet lists (- ), numbered lists, tables and code blocks are kept. Persian text is written right-to-left. For slides, separate each slide with a line '---'; the first line of a slide is its title and '- ' lines are bullets. Saves the file in the project folder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Output file path, for example report.docx, slides.pptx or report.pdf."},
+                    "content": {"type": "string", "description": "Document text in Markdown. For slides, separate slides with a line '---'."},
+                    "title": {"type": "string", "description": "Optional document title. For slides it is used only when content is empty."},
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "read_document",
+            "description": "Read the text of a Word (.docx), PowerPoint (.pptx) or PDF (.pdf) file in the project folder. Word paragraphs come with their index numbers, slides with slide numbers, and PDF pages with page numbers and page size in points. Read before you edit so you use the right numbers and text.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "File path in the project folder."},
+                    "pages": {"type": "string", "description": "PDF pages to read, for example '1-3' or '2,5'. Default is the first 20 pages."},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "edit_document",
+            "description": "Edit a Word (.docx), PowerPoint (.pptx) or PDF (.pdf) file in place. Actions for Word and slides: replace (old text to new text in the whole file; replace_all optional), append (Word only: add Markdown content at the end), set_paragraph (Word: index, text), delete_paragraph (Word: index). Actions for slides: add_slide (title, bullets; optional index to insert after that slide), delete_slide (index), set_slide_title (index, title). Actions for PDF: add_text (text, page, x, y in points from the top-left corner, optional size and cover=true paints a white box over the old text first), delete_pages (pages), rotate (pages, degrees), merge (file: append another PDF), extract (pages, output: save pages to a new PDF). To rewrite a PDF completely, read it, change the text and build a new PDF with create_document.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "File to edit in the project folder."},
+                    "action": {"type": "string", "description": "replace, append, set_paragraph, delete_paragraph, add_slide, delete_slide, set_slide_title, add_text, delete_pages, rotate, merge or extract."},
+                    "old": {"type": "string", "description": "Text to find for replace."},
+                    "new": {"type": "string", "description": "Replacement text for replace."},
+                    "replace_all": {"type": "boolean", "description": "Replace every match instead of the first one."},
+                    "content": {"type": "string", "description": "Markdown content for append, or slide body for add_slide."},
+                    "index": {"type": "integer", "description": "Paragraph index or slide index."},
+                    "title": {"type": "string", "description": "Title for add_slide or set_slide_title."},
+                    "bullets": {"type": "array", "items": {"type": "string"}, "description": "Bullet lines for add_slide."},
+                    "text": {"type": "string", "description": "New paragraph text or PDF overlay text."},
+                    "page": {"type": "integer", "description": "PDF page number for add_text (starts at 1)."},
+                    "pages": {"type": "string", "description": "PDF page numbers, for example '1' or '2-4' or '1,3'."},
+                    "x": {"type": "number", "description": "PDF text x position in points from the left edge (default 40)."},
+                    "y": {"type": "number", "description": "PDF text y position in points from the top edge (default 40)."},
+                    "size": {"type": "number", "description": "PDF text size in points (default 12)."},
+                    "cover": {"type": "boolean", "description": "PDF: paint a white box behind the new text to hide old text."},
+                    "degrees": {"type": "integer", "description": "Rotation for rotate: 90, 180 or 270."},
+                    "file": {"type": "string", "description": "Second PDF path for merge."},
+                    "output": {"type": "string", "description": "Output PDF path for extract."},
+                },
+                "required": ["path", "action"],
             },
         },
     },
@@ -1263,6 +1327,47 @@ def tool_generate_video(root, args, session):
     return saved_result(root, target, data, "video", session)
 
 
+def tool_create_document(root, args):
+    target = resolve_path(root, args.get("path"))
+    if target == root or target.is_dir():
+        raise ToolError("path must point to a file")
+    content = args.get("content") if isinstance(args.get("content"), str) else ""
+    title = str(args.get("title") or "").strip()
+    try:
+        summary = documents.create_document(target, content, title)
+    except documents.DocumentError as exc:
+        raise ToolError(str(exc))
+    return f"{summary} ({target.stat().st_size} bytes). Saved at {target.relative_to(root)}."
+
+
+def tool_read_document(root, args):
+    target = resolve_path(root, args.get("path"))
+    pages = str(args.get("pages") or "").strip()
+    try:
+        return documents.read_document(target, pages)
+    except documents.DocumentError as exc:
+        raise ToolError(str(exc))
+
+
+def tool_edit_document(root, args):
+    target = resolve_path(root, args.get("path"))
+    if target == root or not target.is_file():
+        raise ToolError(f"file not found: {args.get('path')}")
+    payload = dict(args)
+    if str(args.get("file") or "").strip():
+        payload["file_path"] = resolve_path(root, args.get("file"))
+    if str(args.get("output") or "").strip():
+        output = resolve_path(root, args.get("output"))
+        if output == root or output.is_dir():
+            raise ToolError("output must point to a file")
+        payload["output_path"] = output
+    try:
+        summary = documents.edit_document(target, payload)
+    except documents.DocumentError as exc:
+        raise ToolError(str(exc))
+    return f"{summary} ({target.relative_to(root)})."
+
+
 HANDLERS = {
     "run_command": tool_run_command,
     "read_file": tool_read_file,
@@ -1274,6 +1379,9 @@ HANDLERS = {
     "fetch_url": tool_fetch_url,
     "web_search": tool_web_search,
     "view_image": tool_view_image,
+    "create_document": tool_create_document,
+    "read_document": tool_read_document,
+    "edit_document": tool_edit_document,
 }
 
 SESSION_HANDLERS = {
