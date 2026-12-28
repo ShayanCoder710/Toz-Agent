@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Variable.woff2', v='2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='10') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='11') }}">
 </head>
 <body>
     <a class="skip-link" href="#input">{{ t('skip_to_input') }}</a>
@@ -98,6 +98,9 @@
                     <h2 class="empty-greeting">{{ t('greeting') }}</h2>
                 </div>
                 <div class="thread" id="thread"></div>
+                <button type="button" class="scroll-bottom" id="scrollBottom" aria-label="{{ t('scroll_bottom') }}" title="{{ t('scroll_bottom') }}" hidden>
+                    <i class="bi bi-arrow-down" aria-hidden="true"></i>
+                </button>
             </section>
 
             <div class="queue-panel" id="queuePanel" hidden>
@@ -109,6 +112,7 @@
             </div>
 
             <div class="ask-card confirm-card" id="busyConfirm" hidden></div>
+            <div class="confirm-card" id="askDock" hidden></div>
 
             <form class="composer" id="composer" novalidate>
                 <div class="cmd-menu" id="cmdMenu" role="listbox" hidden></div>
@@ -243,6 +247,6 @@
     <script>window.TOZ_LANG = {{ lang|tojson }}; window.TOZ_I18N = {{ js_i18n|tojson }};</script>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
-    <script type="module" src="{{ url_for('static', filename='js/app.js', v='10') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/app.js', v='11') }}"></script>
 </body>
 </html>

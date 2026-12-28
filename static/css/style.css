@@ -2100,8 +2100,30 @@ html[dir="ltr"] .sidebar.is-open {
 }
 
 .queue-panel[hidden],
-.confirm-card[hidden] {
+.confirm-card[hidden],
+.scroll-bottom[hidden] {
     display: none;
+}
+
+.scroll-bottom {
+    position: sticky;
+    bottom: 12px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    margin: 10px auto 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+.scroll-bottom:hover {
+    border-color: var(--text);
 }
 
 .queue-head {

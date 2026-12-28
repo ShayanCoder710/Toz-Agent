@@ -22,6 +22,8 @@ const el = {
     queueCount: $("#queueCount"),
     queueList: $("#queueList"),
     busyConfirm: $("#busyConfirm"),
+    askDock: $("#askDock"),
+    scrollBottom: $("#scrollBottom"),
     attachBtn: $("#attachBtn"),
     attachPreview: $("#attachPreview"),
     fileInput: $("#fileInput"),
@@ -78,6 +80,7 @@ const state = {
     menuIndex: -1,
     defaultWorkspace: "",
     pendingWorkspace: null,
+    pendingAsks: new Map(),
     folderTarget: "conversation",
     folderCurrent: "",
 };
@@ -160,12 +163,32 @@ function toast(message, type = "info", title) {
     });
 }
 
+function updateScrollButton() {
+    const box = el.messages;
+    el.scrollBottom.hidden = box.scrollHeight - box.scrollTop - box.clientHeight < 240;
+}
+
 function scrollToBottom(force = false) {
     const box = el.messages;
     const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 160;
     if (force || nearBottom) {
         box.scrollTop = box.scrollHeight;
     }
+    updateScrollButton();
+}
+
+function refreshAskDock() {
+    const card = state.activeId ? state.pendingAsks.get(state.activeId) : null;
+    el.askDock.innerHTML = "";
+    el.askDock.hidden = !card;
+    if (card) el.askDock.append(card);
+}
+
+function settleAsk(conversationId, card) {
+    if (state.pendingAsks.get(conversationId) === card) state.pendingAsks.delete(conversationId);
+    const log = streamingLog();
+    if (log) log.append(card);
+    refreshAskDock();
 }
 
 function setSidebar(open) {
@@ -361,6 +384,7 @@ async function openConversation(id) {
         setActiveHeader(data.conversation.title, true);
         state.queue = data.queue || [];
         renderQueue();
+        refreshAskDock();
         el.thread.innerHTML = "";
         if (data.messages.length === 0) {
             el.emptyState.hidden = false;
@@ -393,6 +417,7 @@ function startNewConversation() {
     state.queue = [];
     renderQueue();
     el.busyConfirm.hidden = true;
+    refreshAskDock();
     el.thread.innerHTML = "";
     el.emptyState.hidden = false;
     refreshFolderChip();
@@ -1069,9 +1094,6 @@ function approvalCommandText(raw) {
 }
 
 function handleApprovalRequest({ conversation_id, token, reason, arguments: rawArgs }) {
-    if (conversation_id !== state.activeId) return;
-    const log = streamingLog();
-    if (!log) return;
     const card = document.createElement("div");
     card.className = "ask-card ask-approval";
     const title = document.createElement("div");
@@ -1105,20 +1127,18 @@ function handleApprovalRequest({ conversation_id, token, reason, arguments: rawA
         note.textContent = approved ? tr("approval_approved") : tr("approval_denied");
         actions.append(note);
         card.classList.add(approved ? "is-approved" : "is-denied");
+        settleAsk(conversation_id, card);
         socket.emit("tool_approval", { token, approved });
     };
     ok.addEventListener("click", () => finish(true));
     no.addEventListener("click", () => finish(false));
     actions.append(ok, no);
     card.append(title, desc, code, actions);
-    log.append(card);
-    scrollToBottom(true);
+    state.pendingAsks.set(conversation_id, card);
+    refreshAskDock();
 }
 
 function handleClarifyRequest({ conversation_id, token, question, options }) {
-    if (conversation_id !== state.activeId) return;
-    const log = streamingLog();
-    if (!log) return;
     const card = document.createElement("div");
     card.className = "ask-card ask-clarify";
     const title = document.createElement("div");
@@ -1142,7 +1162,8 @@ function handleClarifyRequest({ conversation_id, token, question, options }) {
         note.className = "ask-note";
         note.textContent = answer ? `${tr("clarify_answered")}: ${answer}` : tr("approval_denied");
         actions.append(note);
-        card.classList.add("is-approved");
+        card.classList.add(answer ? "is-approved" : "is-denied");
+        settleAsk(conversation_id, card);
         socket.emit("clarify_answer", { token, answer });
     };
     card.append(title, text);
@@ -1183,9 +1204,9 @@ function handleClarifyRequest({ conversation_id, token, question, options }) {
     cancel.addEventListener("click", () => finish(""));
     row.append(input, send, cancel);
     card.append(actions, row);
-    log.append(card);
-    scrollToBottom(true);
-    input.focus();
+    state.pendingAsks.set(conversation_id, card);
+    refreshAskDock();
+    if (conversation_id === state.activeId) input.focus();
 }
 
 function handleStreamStart({ conversation_id }) {
@@ -1744,6 +1765,11 @@ function bindEvents() {
             loadFolders(el.folderPathInput.value.trim());
         }
     });
+    el.messages.addEventListener("scroll", updateScrollButton, { passive: true });
+    el.scrollBottom.addEventListener("click", () => {
+        el.messages.scrollTo({ top: el.messages.scrollHeight, behavior: "smooth" });
+    });
+
     el.thread.addEventListener("click", (event) => {
         const button = event.target.closest(".md-copy");
         if (!button) return;
@@ -1822,6 +1848,7 @@ function init() {
         .catch(() => {});
     updateSendState();
     autoGrow();
+    updateScrollButton();
 }
 
 init();
