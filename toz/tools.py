@@ -14,9 +14,9 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
-import config
-import media
-import memory
+from . import config
+from . import media
+from . import memory
 
 
 class ToolError(Exception):

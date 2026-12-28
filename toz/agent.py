@@ -3,14 +3,14 @@ import os
 import platform
 import shutil
 
-import config
-import memory
+from . import config
+from . import memory
 
 
 class CancelledError(Exception):
     pass
-from llm import ModelClient, ModelError
-from tools import TOOL_SPECS, dangerous_reason, execute_tool, truncate, workspace_root
+from .llm import ModelClient, ModelError
+from .tools import TOOL_SPECS, dangerous_reason, execute_tool, truncate, workspace_root
 
 SYSTEM_PROMPT = """You are Toz, an AI coding agent on the user's computer. You work inside one project folder and use tools to inspect files, change code, run commands and look at images.
 

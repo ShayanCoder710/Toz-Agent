@@ -1,5 +1,5 @@
-from llm import ModelClient
-from tools import TOOL_SPECS
+from .llm import ModelClient
+from .tools import TOOL_SPECS
 
 COMMAND_INFO = [
     ("help", "cmd_help"),

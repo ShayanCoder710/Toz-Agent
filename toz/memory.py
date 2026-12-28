@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import config
+from . import config
 
 MEMORY_FILES = {
     "memory": ("MEMORY.md", config.MEMORY_MAX_CHARS, "agent notes: environment, conventions, things learned"),

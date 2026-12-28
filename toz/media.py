@@ -5,8 +5,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-import config
-from llm import ModelClient, ModelError
+from . import config
+from .llm import ModelClient, ModelError
 
 VIDEO_POLL_SECONDS = 5
 VIDEO_MAX_WAIT = 240

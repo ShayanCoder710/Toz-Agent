@@ -1,7 +1,7 @@
 import os
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.environ.get("TOZ_SECRET_KEY", "toz-local-dev-secret")
 SQLALCHEMY_DATABASE_URI = os.environ.get(

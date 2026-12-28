@@ -15,12 +15,12 @@ from flask_socketio import SocketIO, emit, join_room, leave_room
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import inspect as sa_inspect, text
 
-import config
-from agent import run_agent, CancelledError
-from commands import parse_command, run_command
-from i18n import TRANSLATIONS, get_lang, t, translate
-from llm import ModelClient, ModelError, normalize_base_url
-from tools import TOOL_SPECS, ToolError
+from toz import config
+from toz.agent import run_agent, CancelledError
+from toz.commands import parse_command, run_command
+from toz.i18n import TRANSLATIONS, get_lang, t, translate
+from toz.llm import ModelClient, ModelError, normalize_base_url
+from toz.tools import TOOL_SPECS, ToolError
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(BASE_DIR, "instance"), exist_ok=True)
