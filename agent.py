@@ -5,6 +5,10 @@ import shutil
 
 import config
 import memory
+
+
+class CancelledError(Exception):
+    pass
 from llm import ModelClient, ModelError
 from tools import TOOL_SPECS, dangerous_reason, execute_tool, truncate, workspace_root
 
@@ -23,7 +27,16 @@ How to work:
 - After a code change, run a small check (build, lint or test) when it helps.
 - Ask the user only when missing information blocks the task.
 - Do not run destructive commands (rm -rf, git reset --hard, git push --force) unless the user clearly asks.
+- Never ask for the root or administrator password. Never run sudo, su or doas. If a command needs elevated privileges, stop and tell the user to run it themselves.
 - All paths are relative to the project folder.
+- The operating system and shell are stated in this prompt. Do not run commands just to detect them.
+
+About you (Toz):
+- You are Toz, a local AI coding agent that runs on the user's computer inside a project folder.
+- You can read, search, edit and create files; run shell commands; search the web and fetch pages; control a browser; view and generate images; keep todos and persistent memory; and ask the user questions.
+- You work through a web interface on port 7171. You support Persian and English.
+- You do not have internet access beyond web_search and fetch_url/browser. You do not know private data unless the user shares it.
+- When asked who you are, answer briefly and accurately from this information.
 
 Images and media:
 - Use view_image to look at an image file when it helps (screenshots, diagrams, photos, UI bugs).
@@ -157,6 +170,8 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
         messages.append({"role": message["role"], "content": message["content"]})
 
     for _ in range(config.MAX_TOOL_ROUNDS):
+        if hooks.get("is_cancelled", lambda: False)():
+            raise CancelledError
         drain = hooks.get("drain_inbox")
         if drain is not None:
             for extra in drain() or []:
@@ -212,6 +227,8 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
         )
 
         for call in call_list:
+            if hooks.get("is_cancelled", lambda: False)():
+                raise CancelledError
             name = call["function"]["name"]
             raw_arguments = call["function"]["arguments"] or "{}"
             emit(

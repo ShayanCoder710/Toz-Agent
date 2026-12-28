@@ -1123,8 +1123,13 @@ def tool_generate_image(root, args, session):
         )
     except media.MediaError as exc:
         raise ToolError(str(exc))
+    if data.lstrip()[:4].lower() == b"<svg" or b"<svg" in data[:500].lower():
+        if target.suffix.lower() != ".svg":
+            target = target.with_name(target.stem + ".svg")
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
-    return f"saved image to {target.relative_to(root)} ({len(data)} bytes)"
+    kind = "SVG" if target.suffix.lower() == ".svg" else "image"
+    return f"saved {kind} to {target.relative_to(root)} ({len(data)} bytes)"
 
 
 def tool_generate_speech(root, args, session):

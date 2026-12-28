@@ -13,6 +13,22 @@
 - گفتگوهای ذخیره‌شده در SQLite، تغییر نام و حذف گفتگو، آمار با نمودار.
 - رابط فارسی (راست‌به‌چپ) و انگلیسی (چپ‌به‌راست).
 
+## نصب با یک دستور
+
+روی لینوکس یا macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/install.sh | bash
+```
+
+روی ویندوز (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/install.ps1 | iex
+```
+
+پس از نصب، دستور `toz` را بزن و `http://127.0.0.1:7171` را باز کن.
+
 ## اجرا
 
 روی لینوکس:

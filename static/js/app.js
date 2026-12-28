@@ -27,6 +27,7 @@ const el = {
     fileInput: $("#fileInput"),
     input: $("#input"),
     sendBtn: $("#sendBtn"),
+    stopBtn: $("#stopBtn"),
     charCount: $("#charCount"),
     statsBtn: $("#statsBtn"),
     statsDrawer: $("#statsDrawer"),
@@ -67,6 +68,7 @@ const state = {
     activeId: null,
     sending: false,
     streaming: false,
+    running: new Set(),
     queue: [],
     attachments: [],
     streamBody: null,
@@ -352,6 +354,7 @@ async function openConversation(id) {
     try {
         const data = await api(`/api/conversations/${id}`);
         state.activeId = data.conversation.id;
+        state.streaming = state.running.has(state.activeId);
         const known = state.conversations.find((c) => c.id === state.activeId);
         if (known) known.workspace = data.conversation.workspace;
         refreshFolderChip();
@@ -385,7 +388,8 @@ function startNewConversation() {
         return;
     }
     state.activeId = null;
-    state.pendingWorkspace = null;
+    state.pendingWorkspace = localStorage.getItem("toz_last_folder") || state.defaultWorkspace || null;
+    state.streaming = false;
     state.queue = [];
     renderQueue();
     el.busyConfirm.hidden = true;
@@ -456,6 +460,12 @@ function startRename() {
         }
     });
     input.addEventListener("blur", () => finish(true));
+}
+
+function updateStopButton() {
+    if (!el.stopBtn) return;
+    const running = state.activeId && state.running.has(state.activeId);
+    el.stopBtn.hidden = !running;
 }
 
 function updateSendState() {
@@ -574,12 +584,17 @@ function sendMessage() {
         toast(tr("queue_text_only"), "warning");
         return;
     }
-    if (state.streaming && !isQueue) {
+    if (state.running.has(state.activeId) && !isQueue) {
         el.input.value = "";
         hideCommandMenu();
         autoGrow();
         updateSendState();
         showBusyConfirm(content, attachments);
+        return;
+    }
+    const otherRunning = [...state.running].filter((id) => id !== state.activeId);
+    if (otherRunning.length && !isQueue) {
+        showStopOtherConfirm(content, attachments, otherRunning[0]);
         return;
     }
     el.input.value = "";
@@ -655,6 +670,84 @@ function showBusyConfirm(content, attachments = []) {
         el.input.focus();
     });
     actions.append(now, later, cancel);
+    el.busyConfirm.append(title, text, note, actions);
+    el.busyConfirm.hidden = false;
+}
+
+function showStopOtherConfirm(content, attachments = [], otherId) {
+    el.busyConfirm.innerHTML = "";
+    const title = document.createElement("div");
+    title.className = "ask-title";
+    title.innerHTML = '<i class="bi bi-hourglass-split" aria-hidden="true"></i>';
+    const label = document.createElement("span");
+    label.textContent = tr("busy_other_title");
+    title.append(label);
+    const text = document.createElement("p");
+    text.className = "ask-text";
+    text.dir = "auto";
+    text.textContent = content;
+    const note = document.createElement("p");
+    note.className = "ask-text";
+    note.textContent = tr("busy_other_text");
+    const actions = document.createElement("div");
+    actions.className = "ask-actions";
+    const stopSend = document.createElement("button");
+    stopSend.type = "button";
+    stopSend.className = "ask-btn is-ok";
+    stopSend.textContent = tr("busy_stop_and_send");
+    const send = document.createElement("button");
+    send.type = "button";
+    send.className = "ask-btn";
+    send.textContent = tr("busy_send_anyway");
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ask-btn is-no";
+    cancel.textContent = tr("busy_cancel");
+    const hide = () => {
+        el.busyConfirm.hidden = true;
+        el.busyConfirm.innerHTML = "";
+    };
+    stopSend.addEventListener("click", async () => {
+        hide();
+        socket.emit("stop_agent", { conversation_id: otherId });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        state.running.delete(otherId);
+        updateStopButton();
+        el.emptyState.hidden = true;
+        const payload = { conversation_id: state.activeId, content };
+        if (attachments.length) payload.attachments = attachments;
+        if (!state.activeId && state.pendingWorkspace) payload.workspace = state.pendingWorkspace;
+        clearAttachments();
+        el.input.value = "";
+        hideCommandMenu();
+        autoGrow();
+        updateSendState();
+        socket.emit("send_message", payload);
+        toast(tr("queue_sent_now"), "success");
+    });
+    send.addEventListener("click", () => {
+        hide();
+        el.emptyState.hidden = true;
+        const payload = { conversation_id: state.activeId, content };
+        if (attachments.length) payload.attachments = attachments;
+        if (!state.activeId && state.pendingWorkspace) payload.workspace = state.pendingWorkspace;
+        clearAttachments();
+        el.input.value = "";
+        hideCommandMenu();
+        autoGrow();
+        updateSendState();
+        socket.emit("send_message", payload);
+    });
+    cancel.addEventListener("click", () => {
+        hide();
+        if (!el.input.value.trim()) {
+            el.input.value = content;
+            autoGrow();
+            updateSendState();
+        }
+        el.input.focus();
+    });
+    actions.append(stopSend, send, cancel);
     el.busyConfirm.append(title, text, note, actions);
     el.busyConfirm.hidden = false;
 }
@@ -1019,7 +1112,7 @@ function handleApprovalRequest({ conversation_id, token, reason, arguments: rawA
     actions.append(ok, no);
     card.append(title, desc, code, actions);
     log.append(card);
-    scrollToBottom();
+    scrollToBottom(true);
 }
 
 function handleClarifyRequest({ conversation_id, token, question, options }) {
@@ -1091,11 +1184,12 @@ function handleClarifyRequest({ conversation_id, token, question, options }) {
     row.append(input, send, cancel);
     card.append(actions, row);
     log.append(card);
-    scrollToBottom();
+    scrollToBottom(true);
     input.focus();
 }
 
 function handleStreamStart({ conversation_id }) {
+    state.running.add(conversation_id);
     if (conversation_id !== state.activeId) return;
     state.streaming = true;
     state.streamText = "";
@@ -1108,6 +1202,7 @@ function handleStreamStart({ conversation_id }) {
     );
     el.thread.append(article);
     state.streamBody = body;
+    updateStopButton();
     scrollToBottom(true);
 }
 
@@ -1129,6 +1224,7 @@ function handleStreamChunk({ conversation_id, delta }) {
 }
 
 function handleStreamEnd({ conversation_id, message }) {
+    state.running.delete(conversation_id);
     if (conversation_id !== state.activeId) return;
     state.streaming = false;
     state.streamBody = null;
@@ -1142,6 +1238,7 @@ function handleStreamEnd({ conversation_id, message }) {
         streaming.replaceWith(article);
     }
     updateSendState();
+    updateStopButton();
     refreshConversationMeta(message.conversation_id);
     scrollToBottom();
 }
@@ -1275,6 +1372,11 @@ async function selectFolder() {
             });
             const conv = state.conversations.find((c) => c.id === updated.id);
             if (conv) conv.workspace = updated.workspace;
+            try {
+                localStorage.setItem("toz_last_folder", path);
+            } catch {
+                
+            }
             refreshFolderChip();
             closeDrawers();
             toast(tr("folder_changed"), "success");
@@ -1284,6 +1386,11 @@ async function selectFolder() {
         return;
     }
     state.pendingWorkspace = path;
+    try {
+        localStorage.setItem("toz_last_folder", path);
+    } catch {
+        
+    }
     refreshFolderChip();
     closeDrawers();
     toast(tr("folder_next", { path }), "success");
@@ -1533,6 +1640,12 @@ function connectSocket() {
     socket.on("approval_request", handleApprovalRequest);
     socket.on("clarify_request", handleClarifyRequest);
     socket.on("queue_updated", handleQueueUpdated);
+    socket.on("running_conversations", ({ running }) => {
+        state.running = new Set(running || []);
+        if (state.activeId) state.streaming = state.running.has(state.activeId);
+        updateSendState();
+        updateStopButton();
+    });
 
     socket.on("error_message", ({ message }) => {
         const typing = el.thread.querySelector(".is-typing");
@@ -1643,6 +1756,13 @@ function bindEvents() {
     });
 
     el.newChatBtn.addEventListener("click", startNewConversation);
+    if (el.stopBtn) {
+        el.stopBtn.addEventListener("click", () => {
+            if (!state.activeId) return;
+            socket.emit("stop_agent", { conversation_id: state.activeId });
+            toast(tr("stopped"), "info");
+        });
+    }
     el.renameBtn.addEventListener("click", startRename);
 
     el.menuBtn.addEventListener("click", () => {
@@ -1691,6 +1811,15 @@ function init() {
     connectSocket();
     loadConversations();
     loadFolderDefaults();
+    fetch("/api/running")
+        .then((res) => res.json())
+        .then((data) => {
+            state.running = new Set(data.running || []);
+            if (state.activeId) state.streaming = state.running.has(state.activeId);
+            updateSendState();
+            updateStopButton();
+        })
+        .catch(() => {});
     updateSendState();
     autoGrow();
 }

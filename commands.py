@@ -32,7 +32,7 @@ def cmd_help(arg, ctx):
     lines = [ctx["t"]("cmd_help_title")]
     for _, key in COMMAND_INFO:
         lines.append(f"  {ctx['t'](key)}")
-    lines.append(f"  {ctx['t']('cmd_q')}")
+    lines.append(f"  /q — {ctx['t']('cmd_q')}")
     lines.append("")
     lines.append(ctx["t"]("cmd_help_foot"))
     return "\n".join(lines)

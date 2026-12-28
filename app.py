@@ -3,7 +3,9 @@ import base64
 import json
 import os
 import shutil
+import subprocess
 import threading
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,7 +16,7 @@ from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import inspect as sa_inspect, text
 
 import config
-from agent import run_agent
+from agent import run_agent, CancelledError
 from commands import parse_command, run_command
 from i18n import TRANSLATIONS, get_lang, t, translate
 from llm import ModelClient, ModelError, normalize_base_url
@@ -35,6 +37,8 @@ PENDING_LOCK = threading.Lock()
 INBOX = {}
 INBOX_LOCK = threading.Lock()
 RUNNING = set()
+CANCEL_EVENTS = {}
+CANCEL_LOCK = threading.Lock()
 CONV_LOCKS = {}
 CONV_LOCKS_LOCK = threading.Lock()
 
@@ -609,6 +613,12 @@ def stats():
     return jsonify(user_stats(LOCAL_USER_ID))
 
 
+@app.get("/api/running")
+def running():
+    return jsonify({"running": sorted(RUNNING)})
+
+
+
 def generate_title(text, fallback):
     clean = " ".join(text.split())
     if len(clean) <= 42:
@@ -794,7 +804,7 @@ def store_reply(conversation_id, role, content, prompt_tokens=0, completion_toke
         return message.to_dict()
 
 
-def wait_for_user(room, conversation_id, event_name, payload, timeout):
+def wait_for_user(room, conversation_id, event_name, payload, timeout, cancel_event=None):
     token = uuid.uuid4().hex
     item = {"event": threading.Event(), "result": None}
     with PENDING_LOCK:
@@ -804,9 +814,24 @@ def wait_for_user(room, conversation_id, event_name, payload, timeout):
         {"conversation_id": conversation_id, "token": token, **payload},
         to=room,
     )
-    finished = item["event"].wait(timeout)
+    cancelled = False
+    if cancel_event is None:
+        finished = item["event"].wait(timeout)
+    else:
+        deadline = time.time() + timeout
+        while True:
+            if item["event"].wait(0.2):
+                break
+            if cancel_event.is_set():
+                cancelled = True
+                break
+            if time.time() >= deadline:
+                break
+        finished = item["event"].is_set()
     with PENDING_LOCK:
         PENDING.pop(token, None)
+    if cancelled:
+        return {"cancelled": True}
     return item["result"] if finished else None
 
 
@@ -852,6 +877,8 @@ def finish_turn(conversation_id, lang):
         next_item = None
         with conv_lock(conversation_id):
             RUNNING.discard(conversation_id)
+            with CANCEL_LOCK:
+                CANCEL_EVENTS.pop(conversation_id, None)
             conv = db.session.get(Conversation, conversation_id)
             if conv is None:
                 return
@@ -917,6 +944,8 @@ def finish_turn(conversation_id, lang):
 def stream_reply(conversation_id, history, lang, user_id):
     room = f"conv-{conversation_id}"
     fallback_history = history
+    with CANCEL_LOCK:
+        cancel_event = CANCEL_EVENTS.setdefault(conversation_id, threading.Event())
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
     pieces = []
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
@@ -952,8 +981,15 @@ def stream_reply(conversation_id, history, lang, user_id):
 
     def approve(payload):
         result = wait_for_user(
-            room, conversation_id, "approval_request", payload, config.APPROVAL_TIMEOUT
+            room,
+            conversation_id,
+            "approval_request",
+            payload,
+            config.APPROVAL_TIMEOUT,
+            cancel_event,
         )
+        if cancel_event.is_set():
+            raise CancelledError
         return bool(result and result.get("approved"))
 
     def ask(question, options):
@@ -963,7 +999,10 @@ def stream_reply(conversation_id, history, lang, user_id):
             "clarify_request",
             {"question": question, "options": options or []},
             config.CLARIFY_TIMEOUT,
+            cancel_event,
         )
+        if cancel_event.is_set():
+            raise CancelledError
         if result and result.get("answer"):
             return str(result["answer"])[:2000]
         return "[no answer from user]"
@@ -983,6 +1022,7 @@ def stream_reply(conversation_id, history, lang, user_id):
         "load_todos": load_todos,
         "save_todos": save_todos,
         "drain_inbox": drain_inbox,
+        "is_cancelled": cancel_event.is_set,
     }
     try:
         if not settings["base_url"] or not settings["model"]:
@@ -993,7 +1033,11 @@ def stream_reply(conversation_id, history, lang, user_id):
             except Exception:
                 history, summary = fallback_history, ""
             settings = {**settings, "summary": summary}
-            run_agent(settings, history, lang, emit_event, usage, hooks)
+            try:
+                run_agent(settings, history, lang, emit_event, usage, hooks)
+            except CancelledError:
+                separator = "\n\n" if pieces else ""
+                emit_event({"type": "text", "delta": separator + translate(lang, "stopped")})
     except ModelError as exc:
         separator = "\n\n" if pieces else ""
         emit_event(
@@ -1006,6 +1050,8 @@ def stream_reply(conversation_id, history, lang, user_id):
         separator = "\n\n" if pieces else ""
         emit_event({"type": "text", "delta": separator + translate(lang, "model_error")})
 
+    with CANCEL_LOCK:
+        CANCEL_EVENTS.pop(conversation_id, None)
     full = "".join(pieces)
     if not full.strip():
         full = translate(lang, "model_error")
@@ -1144,6 +1190,7 @@ def stream_command(conversation_id, name, arg, lang, user_id, keep_message_id):
 def handle_connect():
     with app.app_context():
         emit("server_ready", {"model": model_status(LOCAL_USER_ID)})
+        emit("running_conversations", {"running": sorted(RUNNING)})
 
 
 @socketio.on("join")
@@ -1184,6 +1231,22 @@ def handle_clarify_answer(data):
     if item is not None:
         item["result"] = {"answer": str(data.get("answer") or "")}
         item["event"].set()
+
+
+@socketio.on("stop_agent")
+def handle_stop_agent(data):
+    data = data if isinstance(data, dict) else {}
+    try:
+        conversation_id = int(data.get("conversation_id"))
+    except (TypeError, ValueError):
+        return
+    with app.app_context():
+        if owned_conversation(conversation_id) is None:
+            return
+    with CANCEL_LOCK:
+        event = CANCEL_EVENTS.get(conversation_id)
+    if event is not None:
+        event.set()
 
 
 @socketio.on("send_message")
@@ -1255,6 +1318,8 @@ def handle_send_message(data):
                 outcome = "queued"
                 if not busy:
                     RUNNING.add(conv_id)
+                    with CANCEL_LOCK:
+                        CANCEL_EVENTS.setdefault(conv_id, threading.Event())
                     start = "queue"
             elif busy and urgent:
                 saved = save_chat_attachments(conv_id, raw_attachments)
@@ -1289,6 +1354,8 @@ def handle_send_message(data):
                 user_payload = user_message.to_dict()
                 history = build_history(conv.messages)
                 RUNNING.add(conv_id)
+                with CANCEL_LOCK:
+                    CANCEL_EVENTS.setdefault(conv_id, threading.Event())
                 start = "command" if command is not None else "reply"
         conversation_payload = conv.to_dict(with_count=True)
         queue_items = [row.to_dict() for row in queue_rows(conv_id)] if outcome == "queued" else None
