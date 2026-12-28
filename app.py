@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
+import base64
 import json
 import os
+import shutil
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
+from flask import Flask, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask_socketio import SocketIO, emit, join_room, leave_room
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import inspect as sa_inspect, text
@@ -119,8 +121,12 @@ class Message(db.Model):
     content = db.Column(db.Text, nullable=False, default="")
     prompt_tokens = db.Column(db.Integer, nullable=False, default=0)
     completion_tokens = db.Column(db.Integer, nullable=False, default=0)
+    attachments = db.Column(db.Text, nullable=False, default="[]")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     conversation = db.relationship("Conversation", back_populates="messages")
+
+    def attachment_list(self):
+        return parse_attachments(self.attachments)
 
     def to_dict(self):
         return {
@@ -130,6 +136,9 @@ class Message(db.Model):
             "content": self.content,
             "prompt_tokens": self.prompt_tokens or 0,
             "completion_tokens": self.completion_tokens or 0,
+            "attachments": [
+                {**item, "url": "/api/" + item["file"]} for item in self.attachment_list()
+            ],
             "created_at": iso(self.created_at),
         }
 
@@ -152,6 +161,71 @@ class QueuedPrompt(db.Model):
             "content": self.content,
             "created_at": iso(self.created_at),
         }
+
+
+MIME_EXT = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+}
+MIME_BY_EXT = {ext: mime for mime, ext in MIME_EXT.items()}
+
+
+def parse_attachments(raw):
+    try:
+        items = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    if not isinstance(items, list):
+        return []
+    return [item for item in items if isinstance(item, dict) and item.get("file")]
+
+
+def attachment_path(rel):
+    parts = str(rel or "").split("/")
+    if len(parts) < 2 or parts[0] != "uploads":
+        return None
+    base = Path(config.UPLOAD_DIR).resolve()
+    target = (base / Path(*parts[1:])).resolve()
+    if base not in target.parents:
+        return None
+    return target
+
+
+def save_chat_attachments(conversation_id, raw_items):
+    if not isinstance(raw_items, list):
+        return []
+    folder = Path(config.UPLOAD_DIR) / f"conv-{conversation_id}"
+    saved = []
+    for item in raw_items[: config.MAX_CHAT_IMAGES]:
+        if not isinstance(item, dict):
+            continue
+        mime = str(item.get("mime") or "").lower()
+        ext = MIME_EXT.get(mime)
+        if ext is None:
+            continue
+        data_raw = str(item.get("data") or "")
+        if data_raw.startswith("data:") and "," in data_raw:
+            data_raw = data_raw.split(",", 1)[1]
+        try:
+            data = base64.b64decode(data_raw, validate=True)
+        except Exception:
+            continue
+        if not data or len(data) > config.MAX_IMAGE_BYTES:
+            continue
+        folder.mkdir(parents=True, exist_ok=True)
+        name = uuid.uuid4().hex + ext
+        (folder / name).write_bytes(data)
+        saved.append(
+            {
+                "name": str(item.get("name") or name)[:120],
+                "mime": mime,
+                "file": f"uploads/conv-{conversation_id}/{name}",
+                "size": len(data),
+            }
+        )
+    return saved
 
 
 def conversation_workspace(conv):
@@ -388,6 +462,24 @@ def browse_folders():
     )
 
 
+@app.get("/api/uploads/<path:relpath>")
+def serve_upload(relpath):
+    parts = relpath.split("/")
+    conversation_id = None
+    if parts and parts[0].startswith("conv-"):
+        try:
+            conversation_id = int(parts[0][5:])
+        except ValueError:
+            conversation_id = None
+    if conversation_id is None or owned_conversation(conversation_id) is None:
+        return jsonify({"error": t("conv_not_found")}), 404
+    target = attachment_path("uploads/" + relpath)
+    if target is None or not target.is_file():
+        return jsonify({"error": t("conv_not_found")}), 404
+    mime = MIME_BY_EXT.get(target.suffix.lower(), "application/octet-stream")
+    return send_file(target, mimetype=mime)
+
+
 def owned_conversation(conversation_id):
     return Conversation.query.filter_by(id=conversation_id, user_id=LOCAL_USER_ID).first()
 
@@ -436,6 +528,9 @@ def delete_conversation(conversation_id):
     QueuedPrompt.query.filter_by(conversation_id=conversation_id).delete(synchronize_session=False)
     db.session.delete(conv)
     db.session.commit()
+    folder = Path(config.UPLOAD_DIR) / f"conv-{conversation_id}"
+    if folder.is_dir():
+        shutil.rmtree(folder, ignore_errors=True)
     return jsonify({"deleted": conversation_id})
 
 
@@ -536,16 +631,49 @@ def clean_dialogue(rows):
     return dialogue
 
 
-def build_history(rows):
-    history = [
-        {"role": message.role, "content": message.content}
-        for message in clean_dialogue(rows)
-    ]
-    if len(history) > config.MAX_HISTORY_MESSAGES:
-        history = history[-config.MAX_HISTORY_MESSAGES :]
-        while history and history[0]["role"] != "user":
-            history.pop(0)
+def build_history_from_dialogue(dialogue):
+    if len(dialogue) > config.MAX_HISTORY_MESSAGES:
+        dialogue = dialogue[-config.MAX_HISTORY_MESSAGES :]
+        while dialogue and dialogue[0].role != "user":
+            dialogue.pop(0)
+    last = dialogue[-1] if dialogue else None
+    history = []
+    for message in dialogue:
+        items = message.attachment_list()
+        if not items:
+            history.append({"role": message.role, "content": message.content})
+            continue
+        if message is last and message.role == "user":
+            parts = []
+            if (message.content or "").strip():
+                parts.append({"type": "text", "text": message.content})
+            for item in items:
+                target = attachment_path(item.get("file"))
+                if target is None or not target.is_file():
+                    continue
+                encoded = base64.b64encode(target.read_bytes()).decode("ascii")
+                mime = item.get("mime") or "image/png"
+                parts.append(
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime};base64,{encoded}"},
+                    }
+                )
+            if any(part.get("type") == "image_url" for part in parts):
+                history.append({"role": "user", "content": parts})
+                continue
+        paths = ", ".join(str(item.get("file")) for item in items)
+        note = (
+            f"[{len(items)} image(s) attached earlier. "
+            f"Use view_image with this path to look again: {paths}]"
+        )
+        body = (message.content or "").strip()
+        history.append({"role": "user", "content": (body + "\n" + note).strip()})
     return history
+
+
+def build_history(rows):
+    return build_history_from_dialogue(clean_dialogue(rows))
 
 
 def summarize_history(settings, text, lang, usage):
@@ -609,15 +737,9 @@ def prepare_history(conversation_id, settings, lang, usage):
                     upto = conv.summary_upto_id
                 except Exception:
                     db.session.rollback()
-        history = [
-            {"role": message.role, "content": message.content}
-            for message in active
-            if message.id > upto
-        ]
-    if len(history) > config.MAX_HISTORY_MESSAGES:
-        history = history[-config.MAX_HISTORY_MESSAGES :]
-        while history and history[0]["role"] != "user":
-            history.pop(0)
+        history = build_history_from_dialogue(
+            [message for message in active if message.id > upto]
+        )
     return history, summary
 
 
@@ -1069,8 +1191,9 @@ def handle_send_message(data):
     data = data if isinstance(data, dict) else {}
     raw_content = data.get("content")
     content = raw_content.strip() if isinstance(raw_content, str) else ""
+    raw_attachments = data.get("attachments") if isinstance(data.get("attachments"), list) else []
     uid = LOCAL_USER_ID
-    if not content:
+    if not content and not raw_attachments:
         emit("error_message", {"message": t("empty_message")})
         return
 
@@ -1095,7 +1218,7 @@ def handle_send_message(data):
             else None
         )
         is_new = conv is None
-        title_source = queue_text if queue_text is not None else content
+        title_source = queue_text if queue_text is not None else content or t("image_title")
         if is_new:
             raw_workspace = data.get("workspace")
             raw_workspace = raw_workspace.strip() if isinstance(raw_workspace, str) else ""
@@ -1134,12 +1257,18 @@ def handle_send_message(data):
                     RUNNING.add(conv_id)
                     start = "queue"
             elif busy and urgent:
-                user_message = Message(conversation_id=conv_id, role="user", content=content)
+                saved = save_chat_attachments(conv_id, raw_attachments)
+                user_message = Message(
+                    conversation_id=conv_id,
+                    role="user",
+                    content=content,
+                    attachments=json.dumps(saved, ensure_ascii=False),
+                )
                 db.session.add(user_message)
                 db.session.commit()
                 user_payload = user_message.to_dict()
                 with INBOX_LOCK:
-                    INBOX.setdefault(conv_id, []).append(content)
+                    INBOX.setdefault(conv_id, []).append(content or t("image_title"))
                 outcome = "urgent"
             elif busy:
                 db.session.add(
@@ -1148,7 +1277,13 @@ def handle_send_message(data):
                 db.session.commit()
                 outcome = "queued"
             else:
-                user_message = Message(conversation_id=conv_id, role="user", content=content)
+                saved = save_chat_attachments(conv_id, raw_attachments)
+                user_message = Message(
+                    conversation_id=conv_id,
+                    role="user",
+                    content=content,
+                    attachments=json.dumps(saved, ensure_ascii=False),
+                )
                 db.session.add(user_message)
                 db.session.commit()
                 user_payload = user_message.to_dict()
@@ -1221,6 +1356,10 @@ def ensure_schema():
             )
     message_columns = {col["name"] for col in inspector.get_columns("messages")}
     with db.engine.begin() as connection:
+        if "attachments" not in message_columns:
+            connection.execute(
+                text("ALTER TABLE messages ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
+            )
         if "prompt_tokens" not in message_columns:
             connection.execute(
                 text("ALTER TABLE messages ADD COLUMN prompt_tokens INTEGER NOT NULL DEFAULT 0")

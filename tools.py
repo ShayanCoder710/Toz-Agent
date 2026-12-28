@@ -923,7 +923,14 @@ def tool_web_search(root, args):
 
 
 def tool_view_image(root, args):
-    path = resolve_path(root, args.get("path"))
+    raw = str(args.get("path") or "").strip()
+    if raw.startswith("uploads/"):
+        base = Path(config.UPLOAD_DIR).resolve()
+        path = (base / raw[len("uploads/") :]).resolve()
+        if base not in path.parents:
+            raise ToolError(f"image not found: {raw}")
+    else:
+        path = resolve_path(root, raw)
     if not path.is_file():
         raise ToolError(f"image not found: {args.get('path')}")
     mime = IMAGE_TYPES.get(path.suffix.lower())
@@ -935,8 +942,9 @@ def tool_view_image(root, args):
             f"image is too large ({size} bytes, max {config.MAX_IMAGE_BYTES} bytes)"
         )
     encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    label = raw if raw.startswith("uploads/") else str(path.relative_to(root))
     return {
-        "text": f"Image {path.relative_to(root)} ({size} bytes) is attached below. Look at it and use what you see.",
+        "text": f"Image {label} ({size} bytes) is attached below. Look at it and use what you see.",
         "attachments": [{"mime": mime, "data": encoded}],
     }
 

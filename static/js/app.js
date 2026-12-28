@@ -22,6 +22,9 @@ const el = {
     queueCount: $("#queueCount"),
     queueList: $("#queueList"),
     busyConfirm: $("#busyConfirm"),
+    attachBtn: $("#attachBtn"),
+    attachPreview: $("#attachPreview"),
+    fileInput: $("#fileInput"),
     input: $("#input"),
     sendBtn: $("#sendBtn"),
     charCount: $("#charCount"),
@@ -65,6 +68,7 @@ const state = {
     sending: false,
     streaming: false,
     queue: [],
+    attachments: [],
     streamBody: null,
     streamText: "",
     chart: null,
@@ -276,7 +280,27 @@ function createMessageNode(message, { streaming = false } = {}) {
         body.textContent = message.content || "";
     }
 
-    article.append(head, body);
+    article.append(head);
+    const files = Array.isArray(message.attachments) ? message.attachments : [];
+    if (files.length) {
+        const gallery = document.createElement("div");
+        gallery.className = "msg-images";
+        for (const item of files) {
+            if (!item.url) continue;
+            const link = document.createElement("a");
+            link.href = item.url;
+            link.target = "_blank";
+            link.rel = "noopener";
+            const img = document.createElement("img");
+            img.src = item.url;
+            img.alt = item.name || tr("image_title");
+            img.loading = "lazy";
+            link.append(img);
+            gallery.append(link);
+        }
+        article.append(gallery);
+    }
+    article.append(body);
     return { article, body };
 }
 
@@ -435,7 +459,7 @@ function startRename() {
 }
 
 function updateSendState() {
-    const hasText = el.input.value.trim().length > 0;
+    const hasText = el.input.value.trim().length > 0 || state.attachments.length > 0;
     el.sendBtn.disabled = !hasText;
     const len = el.input.value.length;
     el.charCount.textContent = len > 3200 ? `${fa(len)} / ${fa(4000)}` : "";
@@ -446,29 +470,131 @@ function autoGrow() {
     el.input.style.height = Math.min(el.input.scrollHeight, 190) + "px";
 }
 
+const MAX_ATTACHMENTS = 4;
+const MAX_IMAGE_DIM = 1280;
+
+function compressImage(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("read"));
+        reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error("image"));
+            img.onload = () => {
+                const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.width, img.height));
+                const width = Math.max(1, Math.round(img.width * scale));
+                const height = Math.max(1, Math.round(img.height * scale));
+                const canvas = document.createElement("canvas");
+                canvas.width = width;
+                canvas.height = height;
+                canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+                const mime = file.type === "image/png" ? "image/png" : "image/jpeg";
+                const dataUrl = canvas.toDataURL(mime, 0.85);
+                resolve({ mime, data: dataUrl.split(",")[1] || "" });
+            };
+            img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function addImageFiles(files) {
+    for (const file of Array.from(files || [])) {
+        if (!file.type || !file.type.startsWith("image/")) {
+            toast(tr("attach_bad"), "warning");
+            continue;
+        }
+        if (state.attachments.length >= MAX_ATTACHMENTS) {
+            toast(tr("attach_limit", { count: fa(MAX_ATTACHMENTS) }), "warning");
+            break;
+        }
+        if (file.size > 20 * 1024 * 1024) {
+            toast(tr("attach_big"), "warning");
+            continue;
+        }
+        try {
+            const { mime, data } = await compressImage(file);
+            state.attachments.push({
+                name: file.name || `image-${Date.now()}.png`,
+                mime,
+                data,
+            });
+        } catch {
+            toast(tr("attach_bad"), "warning");
+        }
+    }
+    renderAttachments();
+    updateSendState();
+}
+
+function renderAttachments() {
+    const items = state.attachments;
+    el.attachPreview.hidden = items.length === 0;
+    el.attachPreview.innerHTML = "";
+    items.forEach((item, index) => {
+        const box = document.createElement("div");
+        box.className = "attach-item";
+        const img = document.createElement("img");
+        img.src = `data:${item.mime};base64,${item.data}`;
+        img.alt = item.name;
+        const name = document.createElement("span");
+        name.className = "attach-name";
+        name.textContent = item.name;
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "attach-remove";
+        remove.setAttribute("aria-label", tr("attach_remove"));
+        remove.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i>';
+        remove.addEventListener("click", () => {
+            state.attachments.splice(index, 1);
+            renderAttachments();
+            updateSendState();
+        });
+        box.append(img, name, remove);
+        el.attachPreview.append(box);
+    });
+}
+
+function clearAttachments() {
+    state.attachments = [];
+    renderAttachments();
+    updateSendState();
+}
+
 function sendMessage() {
     const content = el.input.value.trim();
-    if (!content) return;
+    const attachments = state.attachments.map((item) => ({
+        name: item.name,
+        mime: item.mime,
+        data: item.data,
+    }));
+    if (!content && !attachments.length) return;
     const isQueue = content.startsWith("/q ") || content.startsWith("/q\n");
+    if (isQueue && attachments.length) {
+        toast(tr("queue_text_only"), "warning");
+        return;
+    }
     if (state.streaming && !isQueue) {
         el.input.value = "";
         hideCommandMenu();
         autoGrow();
         updateSendState();
-        showBusyConfirm(content);
+        showBusyConfirm(content, attachments);
         return;
     }
     el.input.value = "";
     hideCommandMenu();
     autoGrow();
-    updateSendState();
     el.emptyState.hidden = true;
     const payload = { conversation_id: state.activeId, content };
+    if (attachments.length) payload.attachments = attachments;
     if (!state.activeId && state.pendingWorkspace) payload.workspace = state.pendingWorkspace;
+    clearAttachments();
+    updateSendState();
     socket.emit("send_message", payload);
 }
 
-function showBusyConfirm(content) {
+function showBusyConfirm(content, attachments = []) {
     el.busyConfirm.innerHTML = "";
     const title = document.createElement("div");
     title.className = "ask-title";
@@ -504,13 +630,19 @@ function showBusyConfirm(content) {
     now.addEventListener("click", () => {
         hide();
         el.emptyState.hidden = true;
-        socket.emit("send_message", { conversation_id: state.activeId, content, urgent: true });
+        const payload = { conversation_id: state.activeId, content, urgent: true };
+        if (attachments.length) payload.attachments = attachments;
+        clearAttachments();
+        socket.emit("send_message", payload);
         toast(tr("queue_sent_now"), "success");
     });
     later.addEventListener("click", () => {
         hide();
         el.emptyState.hidden = true;
-        socket.emit("send_message", { conversation_id: state.activeId, content });
+        const payload = { conversation_id: state.activeId, content };
+        if (attachments.length) payload.attachments = attachments;
+        clearAttachments();
+        socket.emit("send_message", payload);
         toast(tr("queue_queued"), "info");
     });
     cancel.addEventListener("click", () => {
@@ -1421,6 +1553,33 @@ function bindEvents() {
         autoGrow();
         updateSendState();
         updateCommandMenu();
+    });
+
+    el.attachBtn.addEventListener("click", () => el.fileInput.click());
+    el.fileInput.addEventListener("change", () => {
+        if (el.fileInput.files && el.fileInput.files.length) addImageFiles(el.fileInput.files);
+        el.fileInput.value = "";
+    });
+    el.input.addEventListener("paste", (event) => {
+        const items = event.clipboardData ? event.clipboardData.items || [] : [];
+        const files = [];
+        for (const item of items) {
+            if (item.kind === "file" && item.type.startsWith("image/")) {
+                const file = item.getAsFile();
+                if (file) files.push(file);
+            }
+        }
+        if (files.length) {
+            event.preventDefault();
+            addImageFiles(files);
+        }
+    });
+    el.composer.addEventListener("dragover", (event) => event.preventDefault());
+    el.composer.addEventListener("drop", (event) => {
+        event.preventDefault();
+        if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) {
+            addImageFiles(event.dataTransfer.files);
+        }
     });
 
     el.input.addEventListener("keydown", (e) => {

@@ -91,6 +91,19 @@ def image_message(attachments):
     return {"role": "user", "content": parts}
 
 
+def prune_old_images(messages, keep=1):
+    seen = 0
+    for message in reversed(messages):
+        content = message.get("content")
+        if not isinstance(content, list):
+            continue
+        if not any(isinstance(part, dict) and part.get("type") == "image_url" for part in content):
+            continue
+        seen += 1
+        if seen > keep:
+            message["content"] = "[An earlier image was omitted to save tokens.]"
+
+
 def message_chars(messages):
     total = 0
     for message in messages:
@@ -261,6 +274,7 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
                 }
             )
             if attachments:
+                prune_old_images(messages, keep=1)
                 messages.append(image_message(attachments))
 
         compact_old_tool_outputs(messages)
