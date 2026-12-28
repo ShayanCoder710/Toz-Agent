@@ -8,6 +8,9 @@ function loadPlaywright() {
         "/usr/share/nodejs/playwright",
         "/usr/lib/node_modules/playwright",
         process.env.APPDATA ? path.join(process.env.APPDATA, "npm", "node_modules", "playwright") : null,
+        process.env.HOME ? path.join(process.env.HOME, ".npm-global", "lib", "node_modules", "playwright") : null,
+        "/usr/local/lib/node_modules/playwright",
+        "/opt/homebrew/lib/node_modules/playwright",
         path.join(__dirname, "node_modules", "playwright"),
     ].filter(Boolean);
     for (const name of candidates) {
@@ -27,6 +30,9 @@ function findBrowser() {
         "/usr/bin/chromium-browser",
         "/usr/bin/google-chrome",
         "/usr/bin/google-chrome-stable",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
         process.env.PROGRAMFILES
             ? path.join(process.env.PROGRAMFILES, "Google", "Chrome", "Application", "chrome.exe")
             : null,
@@ -64,7 +70,11 @@ async function main() {
             viewport: { width: 1280, height: 900 },
             userAgent:
                 "Mozilla/5.0 (" +
-                (process.platform === "win32" ? "Windows NT 10.0; Win64; x64" : "X11; Linux x86_64") +
+                (process.platform === "win32"
+                    ? "Windows NT 10.0; Win64; x64"
+                    : process.platform === "darwin"
+                    ? "Macintosh; Intel Mac OS X 10_15_7"
+                    : "X11; Linux x86_64") +
                 ") AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
         });
         const page = await context.newPage();

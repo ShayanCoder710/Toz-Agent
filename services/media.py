@@ -338,6 +338,20 @@ def _local_speech(text):
                 proc = None
             if proc is not None and proc.returncode == 0 and wav.is_file() and wav.stat().st_size > 44:
                 return _speech_format(wav)
+        say = shutil.which("say")
+        if say:
+            source = Path(tmp) / "say.txt"
+            source.write_text(text[:8000], encoding="utf-8")
+            try:
+                proc = subprocess.run(
+                    [say, "-o", str(wav), "--file-format=WAVE", "--data-format=LEI16@22050", "-f", str(source)],
+                    capture_output=True,
+                    timeout=180,
+                )
+            except Exception:
+                proc = None
+            if proc is not None and proc.returncode == 0 and wav.is_file() and wav.stat().st_size > 44:
+                return _speech_format(wav)
         if os.name == "nt" and shutil.which("powershell"):
             script = (
                 "Add-Type -AssemblyName System.Speech; "
