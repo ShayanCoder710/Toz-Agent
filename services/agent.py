@@ -9,6 +9,7 @@ from . import memory
 
 class CancelledError(Exception):
     pass
+from .i18n import translate
 from .llm import ModelClient, ModelError
 from .tools import TOOL_SPECS, dangerous_reason, execute_tool, truncate, workspace_root
 
@@ -303,4 +304,28 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
 
         compact_old_tool_outputs(messages)
 
-    raise ModelError("stopped after too many tool steps")
+    messages.append(
+        {
+            "role": "user",
+            "content": (
+                "The tool step limit for this turn is reached. Do not call any tool now. "
+                "Briefly tell the user what is done, what is left, and that they can say continue to go on."
+            ),
+        }
+    )
+    final_parts = []
+    try:
+        for kind, value in client.stream_chat(messages, None):
+            if kind == "text":
+                final_parts.append(value)
+                emit({"type": "text", "delta": value})
+            elif kind == "usage":
+                usage["prompt_tokens"] += value["prompt_tokens"]
+                usage["completion_tokens"] += value["completion_tokens"]
+    except Exception:
+        pass
+    if "".join(final_parts).strip():
+        return "".join(final_parts)
+    fallback = translate(lang, "step_limit_reached")
+    emit({"type": "text", "delta": fallback})
+    return fallback
