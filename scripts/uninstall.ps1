@@ -5,9 +5,11 @@ $ErrorActionPreference = "Stop"
 $dir = Join-Path $env:USERPROFILE "Toz-Agent"
 $bin = Join-Path $env:USERPROFILE "bin"
 $cmdPath = Join-Path $bin "toz.cmd"
-$shortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "Toz Agent.lnk"
+$desktopShortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "Toz Agent.lnk"
+$startShortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Toz Agent.lnk"
+$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TozAgent"
 
-if (-not (Test-Path $dir) -and -not (Test-Path $cmdPath) -and -not (Test-Path $shortcut)) {
+if (-not (Test-Path $dir) -and -not (Test-Path $cmdPath) -and -not (Test-Path $desktopShortcut) -and -not (Test-Path $startShortcut) -and -not (Test-Path $uninstallKey)) {
     Write-Host "Toz is not installed."
     exit 0
 }
@@ -25,10 +27,14 @@ Get-CimInstance Win32_Process |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 1
 
-foreach ($path in @($cmdPath, $shortcut)) {
+foreach ($path in @($cmdPath, $desktopShortcut, $startShortcut)) {
     if (Test-Path $path) {
         Remove-Item -Force $path
     }
+}
+
+if (Test-Path $uninstallKey) {
+    Remove-Item -Path $uninstallKey -Recurse -Force
 }
 
 if (Test-Path $dir) {

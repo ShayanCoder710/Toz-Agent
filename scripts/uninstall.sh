@@ -4,13 +4,15 @@ set -euo pipefail
 DIR="$HOME/Toz-Agent"
 BIN="$HOME/.local/bin/toz"
 DESKTOP="$HOME/.local/share/applications/toz-agent.desktop"
+DESKTOP_FILE="$HOME/Desktop/toz-agent.desktop"
+MAC_APP="$HOME/Applications/Toz Agent.app"
 YES=0
 
 if [ "${1:-}" = "-y" ] || [ "${1:-}" = "--yes" ]; then
     YES=1
 fi
 
-if [ ! -e "$DIR" ] && [ ! -e "$BIN" ] && [ ! -e "$DESKTOP" ]; then
+if [ ! -e "$DIR" ] && [ ! -e "$BIN" ] && [ ! -e "$DESKTOP" ] && [ ! -e "$MAC_APP" ]; then
     echo "Toz is not installed."
     exit 0
 fi
@@ -28,12 +30,23 @@ if [ "$YES" -ne 1 ]; then
     fi
 fi
 
-if pgrep -f "$DIR/app.py" >/dev/null 2>&1; then
-    pkill -f "$DIR/app.py" || true
-    sleep 1
-fi
+pkill -f "$DIR/app.py" >/dev/null 2>&1 || true
+pkill -f "$DIR/launcher.py" >/dev/null 2>&1 || true
+sleep 1
 
-rm -f "$BIN" "$DESKTOP"
-rm -rf "$DIR"
+remove_path_block() {
+    local rc="$1"
+    [ -f "$rc" ] || return 0
+    if grep -q "# >>> Toz >>>" "$rc"; then
+        awk '/# >>> Toz >>>/{skip=1; next} /# <<< Toz <<</{skip=0; next} !skip{print}' "$rc" > "$rc.toz-tmp"
+        mv "$rc.toz-tmp" "$rc"
+    fi
+}
+remove_path_block "$HOME/.bashrc"
+remove_path_block "$HOME/.zshrc"
+remove_path_block "$HOME/.bash_profile"
+
+rm -f "$BIN" "$DESKTOP" "$DESKTOP_FILE"
+rm -rf "$MAC_APP" "$DIR"
 
 echo "Toz is uninstalled."

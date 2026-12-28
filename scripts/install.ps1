@@ -46,19 +46,42 @@ $lines -join "`r`n" | Set-Content -Encoding ASCII $cmdPath
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($userPath -notlike "*$bin*") {
-    [Environment]::SetEnvironmentVariable("Path", "$userPath;$bin", "User")
+    $newPath = if ($userPath) { "$userPath;$bin" } else { $bin }
+    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
 }
 
-$desktop = [Environment]::GetFolderPath("Desktop")
-$shortcut = Join-Path $desktop "Toz Agent.lnk"
 $shell = New-Object -ComObject WScript.Shell
-$link = $shell.CreateShortcut($shortcut)
-$link.TargetPath = Join-Path $dir ".venv\Scripts\pythonw.exe"
-$link.Arguments = "launcher.py"
-$link.WorkingDirectory = $dir
-$link.IconLocation = Join-Path $dir "static\images\icon.ico"
-$link.Save()
+$shortcutTargets = @(
+    (Join-Path ([Environment]::GetFolderPath("Desktop")) "Toz Agent.lnk"),
+    (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Toz Agent.lnk")
+)
+foreach ($shortcut in $shortcutTargets) {
+    $parent = Split-Path -Parent $shortcut
+    if (-not (Test-Path $parent)) {
+        New-Item -ItemType Directory -Force -Path $parent | Out-Null
+    }
+    $link = $shell.CreateShortcut($shortcut)
+    $link.TargetPath = Join-Path $dir ".venv\Scripts\pythonw.exe"
+    $link.Arguments = "launcher.py"
+    $link.WorkingDirectory = $dir
+    $link.IconLocation = Join-Path $dir "static\images\icon.ico"
+    $link.Description = "Toz Agent"
+    $link.Save()
+}
+
+$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TozAgent"
+New-Item -Path $uninstallKey -Force | Out-Null
+Set-ItemProperty -Path $uninstallKey -Name "DisplayName" -Value "Toz Agent"
+Set-ItemProperty -Path $uninstallKey -Name "DisplayVersion" -Value "1.0"
+Set-ItemProperty -Path $uninstallKey -Name "Publisher" -Value "Toz"
+Set-ItemProperty -Path $uninstallKey -Name "InstallLocation" -Value $dir
+Set-ItemProperty -Path $uninstallKey -Name "DisplayIcon" -Value (Join-Path $dir "static\images\icon.ico")
+Set-ItemProperty -Path $uninstallKey -Name "UninstallString" -Value "powershell -NoProfile -ExecutionPolicy Bypass -File `"$dir\scripts\uninstall.ps1`""
+Set-ItemProperty -Path $uninstallKey -Name "QuietUninstallString" -Value "powershell -NoProfile -ExecutionPolicy Bypass -File `"$dir\scripts\uninstall.ps1`" -Yes"
+Set-ItemProperty -Path $uninstallKey -Name "NoModify" -Value 1 -Type DWord
+Set-ItemProperty -Path $uninstallKey -Name "NoRepair" -Value 1 -Type DWord
 
 Write-Host ""
 Write-Host "Toz is installed."
-Write-Host "Open Toz Agent from the Desktop or run: toz"
+Write-Host "Open Toz Agent from the Start Menu or the Desktop, or run: toz"
+Write-Host "Open a new terminal first so the toz command is found."

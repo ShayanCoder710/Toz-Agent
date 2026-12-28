@@ -3,6 +3,7 @@ set -euo pipefail
 
 REPO="https://github.com/ShayanCoder710/Toz-Agent.git"
 DIR="$HOME/Toz-Agent"
+OS="$(uname -s)"
 
 if ! command -v git >/dev/null 2>&1; then
     echo "git is required. Please install git first."
@@ -37,7 +38,7 @@ if ! .venv/bin/python -m pip install -r requirements.txt; then
     .venv/bin/python -m pip install --index-url https://pypi.org/simple -r requirements.txt
 fi
 
-chmod +x launcher.py
+chmod +x launcher.py scripts/*.sh
 mkdir -p "$HOME/.local/bin"
 cat > "$HOME/.local/bin/toz" <<EOF
 #!/usr/bin/env bash
@@ -45,8 +46,82 @@ cd "$DIR" && exec ./.venv/bin/python launcher.py
 EOF
 chmod +x "$HOME/.local/bin/toz"
 
-mkdir -p "$HOME/.local/share/applications"
-cat > "$HOME/.local/share/applications/toz-agent.desktop" <<EOF
+add_path_block() {
+    local rc="$1"
+    touch "$rc"
+    if ! grep -q "# >>> Toz >>>" "$rc"; then
+        {
+            echo ""
+            echo "# >>> Toz >>>"
+            echo 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
+            echo "# <<< Toz <<<"
+        } >> "$rc"
+    fi
+}
+add_path_block "$HOME/.bashrc"
+add_path_block "$HOME/.zshrc"
+add_path_block "$HOME/.bash_profile"
+
+if [ "$OS" = "Darwin" ]; then
+    APP="$HOME/Applications/Toz Agent.app"
+    rm -rf "$APP"
+    mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+    ICON_SRC="$DIR/static/images/icon.png"
+    ICON_FILE="icon.png"
+    if command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+        TMP_DIR="$(mktemp -d)"
+        ICONSET="$TMP_DIR/icon.iconset"
+        mkdir -p "$ICONSET"
+        for size in 16 32 128 256 512; do
+            sips -z "$size" "$size" "$ICON_SRC" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+            double=$((size * 2))
+            sips -z "$double" "$double" "$ICON_SRC" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+        done
+        if iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/icon.icns" >/dev/null 2>&1; then
+            ICON_FILE="icon.icns"
+        else
+            cp "$ICON_SRC" "$APP/Contents/Resources/icon.png"
+        fi
+        rm -rf "$TMP_DIR"
+    else
+        cp "$ICON_SRC" "$APP/Contents/Resources/icon.png"
+    fi
+    cat > "$APP/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Toz Agent</string>
+    <key>CFBundleDisplayName</key>
+    <string>Toz Agent</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.toz.agent</string>
+    <key>CFBundleVersion</key>
+    <string>1.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleExecutable</key>
+    <string>toz</string>
+    <key>CFBundleIconFile</key>
+    <string>$ICON_FILE</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+</dict>
+</plist>
+EOF
+    cat > "$APP/Contents/MacOS/toz" <<EOF
+#!/usr/bin/env bash
+cd "$DIR" && exec ./.venv/bin/python launcher.py
+EOF
+    chmod +x "$APP/Contents/MacOS/toz"
+fi
+
+if [ "$OS" = "Linux" ]; then
+    mkdir -p "$HOME/.local/share/applications"
+    cat > "$HOME/.local/share/applications/toz-agent.desktop" <<EOF
 [Desktop Entry]
 Name=Toz Agent
 Comment=Local AI agent
@@ -55,11 +130,25 @@ Path=$DIR
 Icon=$DIR/static/images/icon.png
 Terminal=false
 Type=Application
-Categories=Utility;
+Categories=Utility;Development;
+StartupWMClass=TozAgent
 EOF
-chmod +x "$HOME/.local/share/applications/toz-agent.desktop"
+    chmod +x "$HOME/.local/share/applications/toz-agent.desktop"
+    if [ -d "$HOME/Desktop" ]; then
+        cp "$HOME/.local/share/applications/toz-agent.desktop" "$HOME/Desktop/toz-agent.desktop"
+        chmod +x "$HOME/Desktop/toz-agent.desktop"
+        if command -v gio >/dev/null 2>&1; then
+            gio set "$HOME/Desktop/toz-agent.desktop" metadata::trusted true >/dev/null 2>&1 || true
+        fi
+    fi
+fi
 
 echo ""
 echo "Toz is installed."
 echo "Run it with: toz"
-echo "Or open Toz Agent from the applications menu."
+if [ "$OS" = "Darwin" ]; then
+    echo "Or open Toz Agent from Launchpad, Applications or Spotlight."
+else
+    echo "Or open Toz Agent from the applications menu or the Desktop."
+fi
+echo "Open a new terminal first so the toz command is found."
