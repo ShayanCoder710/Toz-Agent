@@ -92,6 +92,31 @@ const state = {
 };
 
 let renderQueued = false;
+let audioContext = null;
+
+function playReplyChime() {
+    try {
+        const Ctor = window.AudioContext || window.webkitAudioContext;
+        if (!Ctor) return;
+        if (!audioContext) audioContext = new Ctor();
+        if (audioContext.state === "suspended") audioContext.resume();
+        const now = audioContext.currentTime;
+        for (const [start, freq] of [[0, 880], [0.09, 1320]]) {
+            const osc = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+            osc.type = "sine";
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.0001, now + start);
+            gain.gain.exponentialRampToValueAtTime(0.05, now + start + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + start + 0.12);
+            osc.connect(gain).connect(audioContext.destination);
+            osc.start(now + start);
+            osc.stop(now + start + 0.14);
+        }
+    } catch {
+        return;
+    }
+}
 
 const COMMANDS = [
     { name: "/help", key: "cmd_help" },
@@ -1561,6 +1586,9 @@ function handleStreamEnd({ conversation_id, message }) {
     updateStopButton();
     refreshConversationMeta(message.conversation_id);
     scrollToBottom();
+    if (message && message.role === "assistant" && String(message.content || "").trim()) {
+        playReplyChime();
+    }
 }
 
 async function refreshConversationMeta(conversationId) {
