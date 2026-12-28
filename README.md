@@ -21,17 +21,19 @@
 curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.sh | bash
 ```
 
-روی ویندوز (PowerShell):
+روی ویندوز (در cmd یا PowerShell):
+
+```powershell
+curl.exe -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
+```
+
+در PowerShell می‌توانی به‌جای آن از این هم استفاده کنی:
 
 ```powershell
 irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.ps1 | iex
 ```
 
-یا با curl در ویندوز:
-
-```powershell
-curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
-```
+در PowerShell کلمهٔ `curl` به دستور دیگری اشاره می‌کند؛ پس `curl.exe` بنویس.
 
 پس از نصب، آیکون «Toz Agent» روی دسکتاپ ساخته می‌شود. با دوبار کلیک روی آن یا دستور `toz` برنامه اجرا و مرورگر باز می‌شود.
 
@@ -43,7 +45,13 @@ curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scrip
 curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/update.sh | bash
 ```
 
-روی ویندوز (PowerShell):
+روی ویندوز (در cmd یا PowerShell):
+
+```powershell
+curl.exe -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/update.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
+```
+
+در PowerShell می‌توانی به‌جای آن از این هم استفاده کنی:
 
 ```powershell
 irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/update.ps1 | iex
@@ -59,7 +67,13 @@ irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/upda
 curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/uninstall.sh | bash
 ```
 
-روی ویندوز (PowerShell):
+روی ویندوز (در cmd یا PowerShell):
+
+```powershell
+curl.exe -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/uninstall.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
+```
+
+در PowerShell می‌توانی به‌جای آن از این هم استفاده کنی:
 
 ```powershell
 irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/uninstall.ps1 | iex
