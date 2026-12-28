@@ -35,6 +35,22 @@ curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scrip
 
 پس از نصب، آیکون «Toz Agent» روی دسکتاپ ساخته می‌شود. با دوبار کلیک روی آن یا دستور `toz` برنامه اجرا و مرورگر باز می‌شود.
 
+## به‌روزرسانی
+
+روی لینوکس یا macOS:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/update.sh | bash
+```
+
+روی ویندوز (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/update.ps1 | iex
+```
+
+فایل‌های جدید گرفته می‌شوند و وابستگی‌ها دوباره نصب می‌شوند. بعد برنامه را ببند و دوباره باز کن.
+
 ## حذف
 
 روی لینوکس یا macOS:
