@@ -66,6 +66,17 @@ MIME_EXT = {
     "image/webp": ".webp",
 }
 MIME_BY_EXT = {ext: mime for mime, ext in MIME_EXT.items()}
+SERVED_MIME = {
+    **MIME_BY_EXT,
+    ".svg": "image/svg+xml",
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".ogg": "audio/ogg",
+    ".m4a": "audio/mp4",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+}
 
 
 def parse_attachments(raw):
@@ -122,6 +133,29 @@ def save_chat_attachments(conversation_id, raw_items):
             }
         )
     return saved
+
+
+def save_generated_media(conversation_id, path, kind="image"):
+    source = Path(path)
+    if not source.is_file():
+        return None
+    ext = source.suffix.lower()
+    mime = SERVED_MIME.get(ext)
+    if mime is None:
+        return None
+    media_kind = kind if kind in ("image", "audio", "video") else mime.split("/", 1)[0]
+    folder = Path(config.UPLOAD_DIR) / f"conv-{conversation_id}"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = uuid.uuid4().hex + ext
+    target = folder / name
+    shutil.copyfile(source, target)
+    return {
+        "name": source.name,
+        "mime": mime,
+        "file": f"uploads/conv-{conversation_id}/{name}",
+        "size": target.stat().st_size,
+        "kind": media_kind,
+    }
 
 
 def conversation_workspace(conv):
@@ -373,8 +407,11 @@ def serve_upload(relpath):
     target = attachment_path("uploads/" + relpath)
     if target is None or not target.is_file():
         return jsonify({"error": t("conv_not_found")}), 404
-    mime = MIME_BY_EXT.get(target.suffix.lower(), "application/octet-stream")
-    return send_file(target, mimetype=mime)
+    mime = SERVED_MIME.get(target.suffix.lower(), "application/octet-stream")
+    response = send_file(target, mimetype=mime)
+    if mime == "image/svg+xml":
+        response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+    return response
 
 
 def owned_conversation(conversation_id):
@@ -675,12 +712,13 @@ def emit_stream(room, conversation_id, event):
                 "ok": event["ok"],
                 "content": event["content"],
                 "diff": event.get("diff") or "",
+                "media": event.get("media") or [],
             },
             to=room,
         )
 
 
-def store_reply(conversation_id, role, content, prompt_tokens=0, completion_tokens=0):
+def store_reply(conversation_id, role, content, prompt_tokens=0, completion_tokens=0, attachments=None):
     with app.app_context():
         message = Message(
             conversation_id=conversation_id,
@@ -688,6 +726,7 @@ def store_reply(conversation_id, role, content, prompt_tokens=0, completion_toke
             content=content,
             prompt_tokens=max(0, int(prompt_tokens or 0)),
             completion_tokens=max(0, int(completion_tokens or 0)),
+            attachments=json.dumps(attachments or [], ensure_ascii=False),
         )
         db.session.add(message)
         conversation = db.session.get(Conversation, conversation_id)
@@ -909,12 +948,22 @@ def stream_reply(conversation_id, history, lang, user_id):
             entry.clear()
             return items
 
+    generated_media = []
+
+    def save_media(path, kind):
+        item = save_generated_media(conversation_id, path, kind)
+        if item is None:
+            return None
+        generated_media.append(item)
+        return {**item, "url": "/api/" + item["file"]}
+
     hooks = {
         "approve": approve,
         "ask": ask,
         "load_todos": load_todos,
         "save_todos": save_todos,
         "drain_inbox": drain_inbox,
+        "save_media": save_media,
         "is_cancelled": cancel_event.is_set,
     }
     try:
@@ -956,6 +1005,7 @@ def stream_reply(conversation_id, history, lang, user_id):
         full,
         usage["prompt_tokens"],
         usage["completion_tokens"],
+        attachments=generated_media,
     )
     socketio.emit(
         "stream_end",

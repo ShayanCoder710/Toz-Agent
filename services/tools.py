@@ -311,7 +311,7 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "generate_image",
-            "description": "Generate an image from a text prompt with the configured image model. Saves a PNG in the project folder.",
+            "description": "Generate an image from a text prompt with the configured image model. Saves it in the project folder and shows it in the chat. To change an existing image, use edit_image.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -327,8 +327,26 @@ TOOL_SPECS = [
     {
         "type": "function",
         "function": {
+            "name": "edit_image",
+            "description": "Edit an existing image with a text prompt using the configured image model (for example change the background, remove objects, restyle). Saves the result in the project folder and shows it in the chat.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "image": {"type": "string", "description": "Source image path: a file in the project folder or an uploads/ path from the chat."},
+                    "prompt": {"type": "string", "description": "What to change in the image."},
+                    "path": {"type": "string", "description": "Output file path. Defaults to generated/edited-<time>.png."},
+                    "size": {"type": "string", "description": "Output size such as 1024x1024."},
+                    "model": {"type": "string", "description": "Image model name. Optional."},
+                },
+                "required": ["image", "prompt"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "generate_speech",
-            "description": "Turn text into a spoken MP3 file with the configured speech model.",
+            "description": "Make a voice message from text (a spoken audio file). Uses the configured speech model, or local speech when the server has none. Saves it in the project folder and shows the audio player in the chat.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -345,7 +363,7 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "generate_video",
-            "description": "Generate a short video from a text prompt with the configured video model. Waits for the result and saves an MP4 in the project folder.",
+            "description": "Generate a short video from a text prompt with the configured video model. Waits for the result, saves an MP4 in the project folder and shows the player in the chat.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1110,6 +1128,47 @@ def generated_path(root, args, default_name):
     return target
 
 
+def save_media_item(session, target, kind):
+    hooks = (session or {}).get("hooks") or {}
+    save_media = hooks.get("save_media")
+    if save_media is None:
+        return []
+    try:
+        item = save_media(str(target), kind)
+    except Exception:
+        return []
+    return [item] if item else []
+
+
+def saved_result(root, target, data, kind, session):
+    rel = str(target.relative_to(root))
+    return {
+        "text": f"saved {kind} to {rel} ({len(data)} bytes). The {'media' if kind != 'image' else 'image'} is shown in the chat.",
+        "media": save_media_item(session, target, kind),
+    }
+
+
+def resolve_image_input(root, raw):
+    raw = str(raw or "").strip()
+    if not raw:
+        raise ToolError("image path is required")
+    if raw.startswith("uploads/"):
+        base = Path(config.UPLOAD_DIR).resolve()
+        path = (base / raw[len("uploads/") :]).resolve()
+        if base not in path.parents:
+            raise ToolError(f"image not found: {raw}")
+    else:
+        path = resolve_path(root, raw)
+    if not path.is_file():
+        raise ToolError(f"image not found: {raw}")
+    mime = IMAGE_TYPES.get(path.suffix.lower())
+    if mime is None:
+        raise ToolError("supported image types: png, jpg, jpeg, gif, webp")
+    if path.stat().st_size > config.MAX_IMAGE_BYTES:
+        raise ToolError("image is too large")
+    return path, mime
+
+
 def tool_generate_image(root, args, session):
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
@@ -1128,8 +1187,35 @@ def tool_generate_image(root, args, session):
             target = target.with_name(target.stem + ".svg")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
-    kind = "SVG" if target.suffix.lower() == ".svg" else "image"
-    return f"saved {kind} to {target.relative_to(root)} ({len(data)} bytes)"
+    return saved_result(root, target, data, "image", session)
+
+
+def tool_edit_image(root, args, session):
+    prompt = str(args.get("prompt") or "").strip()
+    if not prompt:
+        raise ToolError("prompt is required")
+    source, mime = resolve_image_input(root, args.get("image"))
+    target = generated_path(
+        root, args, f"generated/edited-{time.strftime('%Y%m%d-%H%M%S')}.png"
+    )
+    try:
+        data = media.edit_image(
+            media_settings(session),
+            prompt,
+            source.read_bytes(),
+            source.name,
+            mime,
+            size=str(args.get("size") or ""),
+            model=str(args.get("model") or ""),
+        )
+    except media.MediaError as exc:
+        raise ToolError(str(exc))
+    if data.lstrip()[:4].lower() == b"<svg" or b"<svg" in data[:500].lower():
+        if target.suffix.lower() != ".svg":
+            target = target.with_name(target.stem + ".svg")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    return saved_result(root, target, data, "image", session)
 
 
 def tool_generate_speech(root, args, session):
@@ -1140,13 +1226,16 @@ def tool_generate_speech(root, args, session):
         root, args, f"generated/speech-{time.strftime('%Y%m%d-%H%M%S')}.mp3"
     )
     try:
-        data = media.generate_speech(
+        data, ext = media.generate_speech(
             media_settings(session), text, voice=str(args.get("voice") or ""), model=str(args.get("model") or "")
         )
     except media.MediaError as exc:
         raise ToolError(str(exc))
+    if ext != target.suffix.lower().lstrip("."):
+        target = target.with_suffix("." + ext)
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
-    return f"saved speech to {target.relative_to(root)} ({len(data)} bytes)"
+    return saved_result(root, target, data, "audio", session)
 
 
 def tool_generate_video(root, args, session):
@@ -1167,8 +1256,9 @@ def tool_generate_video(root, args, session):
         )
     except media.MediaError as exc:
         raise ToolError(str(exc))
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
-    return f"saved video to {target.relative_to(root)} ({len(data)} bytes)"
+    return saved_result(root, target, data, "video", session)
 
 
 HANDLERS = {
@@ -1191,6 +1281,7 @@ SESSION_HANDLERS = {
     "skill": tool_skill,
     "browser": tool_browser,
     "generate_image": tool_generate_image,
+    "edit_image": tool_edit_image,
     "generate_speech": tool_generate_speech,
     "generate_video": tool_generate_video,
 }
@@ -1201,7 +1292,7 @@ def execute_tool(root, name, arguments, session=None):
     handler = HANDLERS.get(name)
     session_handler = SESSION_HANDLERS.get(name)
     if handler is None and session_handler is None:
-        return False, f"error: unknown tool {name}", [], ""
+        return False, f"error: unknown tool {name}", [], "", []
     try:
         if handler is not None:
             result = handler(root, args)
@@ -1211,9 +1302,10 @@ def execute_tool(root, name, arguments, session=None):
             text = truncate(str(result.get("text") or ""))
             attachments = result.get("attachments") or []
             diff = str(result.get("diff") or "")
-            return True, text, attachments, diff
-        return True, truncate(str(result)), [], ""
+            media = result.get("media") or []
+            return True, text, attachments, diff, media
+        return True, truncate(str(result)), [], "", []
     except ToolError as exc:
-        return False, f"error: {exc}", [], ""
+        return False, f"error: {exc}", [], "", []
     except Exception as exc:
-        return False, f"error: {type(exc).__name__}: {exc}", [], ""
+        return False, f"error: {type(exc).__name__}: {exc}", [], "", []

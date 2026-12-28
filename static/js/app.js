@@ -258,6 +258,57 @@ function setActiveHeader(title, hasConversation) {
     document.title = hasConversation ? `${title} — ${tr("app_name")}` : tr("app_title");
 }
 
+function mediaKind(item) {
+    const kind = String(item.kind || "").toLowerCase();
+    if (kind === "image" || kind === "audio" || kind === "video") return kind;
+    const mime = String(item.mime || "").toLowerCase();
+    if (mime.startsWith("audio/")) return "audio";
+    if (mime.startsWith("video/")) return "video";
+    return "image";
+}
+
+function createMediaNode(item) {
+    const kind = mediaKind(item);
+    if (kind === "image") {
+        const link = document.createElement("a");
+        link.href = item.url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        const img = document.createElement("img");
+        img.src = item.url;
+        img.alt = item.name || tr("image_title");
+        img.loading = "lazy";
+        link.append(img);
+        return link;
+    }
+    const box = document.createElement("div");
+    box.className = `msg-media-box is-${kind}`;
+    const media = document.createElement(kind === "audio" ? "audio" : "video");
+    media.controls = true;
+    media.preload = "metadata";
+    media.src = item.url;
+    if (kind === "video") media.playsInline = true;
+    box.append(media);
+    const link = document.createElement("a");
+    link.href = item.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.className = "msg-media-link";
+    link.textContent = item.name || tr(kind === "audio" ? "audio_title" : "video_title");
+    box.append(link);
+    return box;
+}
+
+function renderMediaGallery(files) {
+    const gallery = document.createElement("div");
+    gallery.className = "msg-images msg-media";
+    for (const item of files) {
+        if (!item || !item.url) continue;
+        gallery.append(createMediaNode(item));
+    }
+    return gallery;
+}
+
 function createMessageNode(message, { streaming = false } = {}) {
     const isUser = message.role === "user";
     const article = document.createElement("article");
@@ -308,22 +359,8 @@ function createMessageNode(message, { streaming = false } = {}) {
     article.append(head);
     const files = Array.isArray(message.attachments) ? message.attachments : [];
     if (files.length) {
-        const gallery = document.createElement("div");
-        gallery.className = "msg-images";
-        for (const item of files) {
-            if (!item.url) continue;
-            const link = document.createElement("a");
-            link.href = item.url;
-            link.target = "_blank";
-            link.rel = "noopener";
-            const img = document.createElement("img");
-            img.src = item.url;
-            img.alt = item.name || tr("image_title");
-            img.loading = "lazy";
-            link.append(img);
-            gallery.append(link);
-        }
-        article.append(gallery);
+        const gallery = renderMediaGallery(files);
+        if (gallery.childElementCount) article.append(gallery);
     }
     article.append(body);
     return { article, body };
@@ -995,6 +1032,7 @@ function toolIcon(name) {
         skill: "bi-lightbulb",
         browser: "bi-window",
         generate_image: "bi-image",
+        edit_image: "bi-magic",
         generate_speech: "bi-volume-up",
         generate_video: "bi-camera-video",
     };
@@ -1057,7 +1095,7 @@ function renderToolResult(pre, content, diff) {
     }
 }
 
-function handleToolEnd({ conversation_id, id, ok, content, diff }) {
+function handleToolEnd({ conversation_id, id, ok, content, diff, media }) {
     if (conversation_id !== state.activeId) return;
     const card = el.thread.querySelector(`.tool-call[data-id="${CSS.escape(id)}"]`);
     if (!card) return;
@@ -1067,6 +1105,11 @@ function handleToolEnd({ conversation_id, id, ok, content, diff }) {
     const pre = card.querySelector(".tool-result");
     if (pre) renderToolResult(pre, content, diff);
     if (!ok || diff) card.open = true;
+    if (Array.isArray(media) && media.length) {
+        const gallery = renderMediaGallery(media);
+        gallery.classList.add("tool-media");
+        if (gallery.childElementCount) card.after(gallery);
+    }
     scrollToBottom();
 }
 
@@ -1253,6 +1296,9 @@ function handleStreamEnd({ conversation_id, message }) {
     if (streaming) {
         const toolLog = streaming.querySelector(".tool-log");
         const { article } = createMessageNode(message);
+        if (toolLog) {
+            toolLog.querySelectorAll(".tool-media").forEach((node) => node.remove());
+        }
         if (toolLog && toolLog.childElementCount) {
             article.querySelector(".msg-body").before(toolLog);
         }

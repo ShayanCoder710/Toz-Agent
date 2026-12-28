@@ -33,14 +33,16 @@ How to work:
 
 About you (Toz):
 - You are Toz, a local AI coding agent that runs on the user's computer inside a project folder.
-- You can read, search, edit and create files; run shell commands; search the web and fetch pages; control a browser; view and generate images; keep todos and persistent memory; and ask the user questions.
+- You can read, search, edit and create files; run shell commands; search the web and fetch pages; control a browser; view, generate and edit images, make short videos and voice messages; keep todos and persistent memory; and ask the user questions.
 - You work through a web interface on port 7171. You support Persian and English.
 - You do not have internet access beyond web_search and fetch_url/browser. You do not know private data unless the user shares it.
 - When asked who you are, answer briefly and accurately from this information.
 
 Images and media:
 - Use view_image to look at an image file when it helps (screenshots, diagrams, photos, UI bugs).
-- To generate media, use generate_image, generate_speech or generate_video. Tell the user the saved file path.
+- To create an image, use generate_image. To change an existing image, use edit_image with the image path (a file in the project folder or an uploads/ path from the chat).
+- To make a voice message, use generate_speech. To make a short video, use generate_video.
+- Generated images, audio and videos are saved in the project folder and shown to the user in the chat automatically. Do not paste base64 or long file dumps; mention the saved path briefly when useful.
 - Use web_search to find links, then fetch_url or browser to read them.
 - Use browser for pages that need JavaScript. Use fetch_url for simple pages.
 
@@ -264,15 +266,17 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
                 )
                 attachments = []
                 diff = ""
+                media = []
             elif arguments is None:
-                ok, output, attachments, diff = (
+                ok, output, attachments, diff, media = (
                     False,
                     "error: arguments are not valid JSON object",
                     [],
                     "",
+                    [],
                 )
             else:
-                ok, output, attachments, diff = execute_tool(root, name, arguments, session)
+                ok, output, attachments, diff, media = execute_tool(root, name, arguments, session)
             emit(
                 {
                     "type": "tool_end",
@@ -281,6 +285,7 @@ def run_agent(settings, history, lang, emit, usage=None, hooks=None):
                     "ok": ok,
                     "content": truncate(output, 4000),
                     "diff": truncate(diff, 6000) if diff else "",
+                    "media": media,
                 }
             )
             messages.append(
