@@ -3,7 +3,7 @@ import os
 import platform
 import shutil
 
-from . import config
+import config
 from . import memory
 
 

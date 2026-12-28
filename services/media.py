@@ -5,7 +5,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import config
+import config
 from .llm import ModelClient, ModelError
 
 VIDEO_POLL_SECONDS = 5

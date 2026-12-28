@@ -1,2 +1,4 @@
 from app import app, socketio
-from toz.config import HOST, PORT
+import config
+HOST = config.HOST
+PORT = config.PORT

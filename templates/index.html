@@ -62,7 +62,7 @@
                         <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
                         <span>{{ t('stats_button') }}</span>
                     </button>
-                    <a class="ghost-btn" href="{{ url_for('set_language', code=switch_lang, next=next_path) }}" hreflang="{{ switch_lang }}" lang="{{ switch_lang }}" aria-label="{{ t('switch_language_aria') }}">
+                    <a class="ghost-btn" href="{{ url_for('main.set_language', code=switch_lang, next=next_path) }}" hreflang="{{ switch_lang }}" lang="{{ switch_lang }}" aria-label="{{ t('switch_language_aria') }}">
                         <i class="bi bi-translate" aria-hidden="true"></i>
                         <span>{{ switch_label }}</span>
                     </a>

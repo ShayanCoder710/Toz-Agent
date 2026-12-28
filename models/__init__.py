@@ -3,8 +3,8 @@ import os
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import config
-from ..database import db
+import config
+from extensions import db
 
 
 def utcnow():

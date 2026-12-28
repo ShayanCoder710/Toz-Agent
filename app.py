@@ -12,12 +12,13 @@ from pathlib import Path
 
 from flask import Flask, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask_socketio import SocketIO, emit, join_room, leave_room
-from toz.database import db
+from extensions import db
 from sqlalchemy import inspect as sa_inspect, text
 
-from toz import config
-from toz.agent import run_agent, CancelledError
-from toz.models import (
+import config
+from blueprints import main_bp, conversations_bp, settings_bp
+from services.agent import run_agent, CancelledError
+from models import (
     User,
     UserSettings,
     Conversation,
@@ -28,10 +29,10 @@ from toz.models import (
     parse_attachments,
     conversation_workspace,
 )
-from toz.commands import parse_command, run_command
-from toz.i18n import TRANSLATIONS, get_lang, t, translate
-from toz.llm import ModelClient, ModelError, normalize_base_url
-from toz.tools import TOOL_SPECS, ToolError
+from services.commands import parse_command, run_command
+from services.i18n import TRANSLATIONS, get_lang, t, translate
+from services.llm import ModelClient, ModelError, normalize_base_url
+from services.tools import TOOL_SPECS, ToolError
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 os.makedirs(os.path.join(BASE_DIR, "instance"), exist_ok=True)
@@ -197,6 +198,27 @@ def ensure_local_user():
     return user
 
 
+
+@main_bp.get("/lang/<code>")
+def set_language(code):
+    if code in TRANSLATIONS:
+        session["lang"] = code
+    target = safe_next_path(request.args.get("next")) or url_for("main.index")
+    response = redirect(target)
+    if code in TRANSLATIONS:
+        response.set_cookie("toz_lang", code, max_age=60 * 60 * 24 * 365, samesite="Lax")
+    return response
+
+
+@main_bp.get("/")
+def index():
+    return render_template(
+        "index.html",
+        model=model_status(LOCAL_USER_ID),
+        js_i18n=TRANSLATIONS[g.lang],
+    )
+
+
 @app.before_request
 def load_context():
     g.user = ensure_local_user()
@@ -219,32 +241,12 @@ def inject_helpers():
     }
 
 
-@app.get("/lang/<code>")
-def set_language(code):
-    if code in TRANSLATIONS:
-        session["lang"] = code
-    target = safe_next_path(request.args.get("next")) or url_for("index")
-    response = redirect(target)
-    if code in TRANSLATIONS:
-        response.set_cookie("toz_lang", code, max_age=60 * 60 * 24 * 365, samesite="Lax")
-    return response
-
-
-@app.get("/")
-def index():
-    return render_template(
-        "index.html",
-        model=model_status(LOCAL_USER_ID),
-        js_i18n=TRANSLATIONS[g.lang],
-    )
-
-
-@app.get("/api/settings")
+@settings_bp.get("/api/settings")
 def get_settings():
     return jsonify(load_settings(LOCAL_USER_ID))
 
 
-@app.put("/api/settings")
+@settings_bp.put("/api/settings")
 def update_settings():
     payload = request.get_json(silent=True) or {}
     current = load_settings(LOCAL_USER_ID)
@@ -269,7 +271,7 @@ def update_settings():
     return jsonify(saved)
 
 
-@app.post("/api/models")
+@settings_bp.post("/api/models")
 def list_models():
     payload = request.get_json(silent=True) or {}
     current = load_settings(LOCAL_USER_ID)
@@ -288,7 +290,7 @@ def list_models():
     return jsonify({"models": models})
 
 
-@app.get("/api/conversations")
+@conversations_bp.get("/api/conversations")
 def list_conversations():
     rows = (
         Conversation.query.filter_by(user_id=LOCAL_USER_ID)
@@ -298,7 +300,7 @@ def list_conversations():
     return jsonify([c.to_dict(with_count=True) for c in rows])
 
 
-@app.post("/api/conversations")
+@conversations_bp.post("/api/conversations")
 def create_conversation():
     payload = request.get_json(silent=True) or {}
     title = (payload.get("title") or "").strip()[:120] or t("new_conversation")
@@ -315,7 +317,7 @@ def create_conversation():
     return jsonify(conv.to_dict(with_count=True)), 201
 
 
-@app.get("/api/folders")
+@conversations_bp.get("/api/folders")
 def browse_folders():
     home = os.path.expanduser("~")
     raw = (request.args.get("path") or "").strip()
@@ -357,7 +359,7 @@ def browse_folders():
     )
 
 
-@app.get("/api/uploads/<path:relpath>")
+@conversations_bp.get("/api/uploads/<path:relpath>")
 def serve_upload(relpath):
     parts = relpath.split("/")
     conversation_id = None
@@ -379,7 +381,7 @@ def owned_conversation(conversation_id):
     return Conversation.query.filter_by(id=conversation_id, user_id=LOCAL_USER_ID).first()
 
 
-@app.get("/api/conversations/<int:conversation_id>")
+@conversations_bp.get("/api/conversations/<int:conversation_id>")
 def get_conversation(conversation_id):
     conv = owned_conversation(conversation_id)
     if conv is None:
@@ -393,7 +395,7 @@ def get_conversation(conversation_id):
     )
 
 
-@app.patch("/api/conversations/<int:conversation_id>")
+@conversations_bp.patch("/api/conversations/<int:conversation_id>")
 def rename_conversation(conversation_id):
     conv = owned_conversation(conversation_id)
     if conv is None:
@@ -415,7 +417,7 @@ def rename_conversation(conversation_id):
     return jsonify(conv.to_dict(with_count=True))
 
 
-@app.delete("/api/conversations/<int:conversation_id>")
+@conversations_bp.delete("/api/conversations/<int:conversation_id>")
 def delete_conversation(conversation_id):
     conv = owned_conversation(conversation_id)
     if conv is None:
@@ -429,7 +431,7 @@ def delete_conversation(conversation_id):
     return jsonify({"deleted": conversation_id})
 
 
-@app.patch("/api/queue/<int:item_id>")
+@conversations_bp.patch("/api/queue/<int:item_id>")
 def update_queue_item(item_id):
     item = db.session.get(QueuedPrompt, item_id)
     if item is None or owned_conversation(item.conversation_id) is None:
@@ -444,7 +446,7 @@ def update_queue_item(item_id):
     return jsonify(item.to_dict())
 
 
-@app.delete("/api/queue/<int:item_id>")
+@conversations_bp.delete("/api/queue/<int:item_id>")
 def delete_queue_item(item_id):
     item = db.session.get(QueuedPrompt, item_id)
     if item is None or owned_conversation(item.conversation_id) is None:
@@ -499,12 +501,12 @@ def user_stats(user_id):
     }
 
 
-@app.get("/api/stats")
+@settings_bp.get("/api/stats")
 def stats():
     return jsonify(user_stats(LOCAL_USER_ID))
 
 
-@app.get("/api/running")
+@settings_bp.get("/api/running")
 def running():
     return jsonify({"running": sorted(RUNNING)})
 
@@ -1327,6 +1329,10 @@ def ensure_schema():
                 text("ALTER TABLE messages ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0")
             )
 
+
+app.register_blueprint(main_bp)
+app.register_blueprint(conversations_bp)
+app.register_blueprint(settings_bp)
 
 with app.app_context():
     db.create_all()

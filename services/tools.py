@@ -14,7 +14,7 @@ import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
 
-from . import config
+import config
 from . import media
 from . import memory
 
