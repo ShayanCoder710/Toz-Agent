@@ -32,6 +32,8 @@ const el = {
     stopBtn: $("#stopBtn"),
     charCount: $("#charCount"),
     statsBtn: $("#statsBtn"),
+    quitBtn: $("#quitBtn"),
+    shutdownScreen: $("#shutdownScreen"),
     statsDrawer: $("#statsDrawer"),
     statsClose: $("#statsClose"),
     drawerScrim: $("#drawerScrim"),
@@ -626,6 +628,20 @@ function startNewConversation() {
     renderConversations();
     setSidebar(false);
     el.input.focus();
+}
+
+async function quitApp() {
+    if (!el.quitBtn || !window.confirm(tr("quit_confirm"))) return;
+    el.quitBtn.disabled = true;
+    try {
+        await api("/api/shutdown", { method: "POST", body: "{}" });
+        if (socket) socket.disconnect();
+        el.shutdownScreen.hidden = false;
+        document.title = tr("quit_done_title");
+    } catch (err) {
+        el.quitBtn.disabled = false;
+        toast(err.message, "error");
+    }
 }
 
 async function removeConversation(id, title) {
@@ -2155,6 +2171,7 @@ function bindEvents() {
 
     el.statsBtn.addEventListener("click", openStats);
     el.statsClose.addEventListener("click", closeStats);
+    if (el.quitBtn) el.quitBtn.addEventListener("click", quitApp);
     el.drawerScrim.addEventListener("click", closeDrawers);
 
     document.addEventListener("keydown", (e) => {

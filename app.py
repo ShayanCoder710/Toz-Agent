@@ -3,7 +3,9 @@ import base64
 import json
 import os
 import shutil
+import signal
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -556,6 +558,21 @@ def stats():
 @settings_bp.get("/api/running")
 def running():
     return jsonify({"running": sorted(RUNNING)})
+
+
+def shutdown_process():
+    time.sleep(0.4)
+    os.kill(os.getpid(), signal.SIGTERM)
+
+
+@settings_bp.post("/api/shutdown")
+def shutdown_app():
+    with CANCEL_LOCK:
+        events = list(CANCEL_EVENTS.values())
+    for event in events:
+        event.set()
+    threading.Thread(target=shutdown_process, daemon=True).start()
+    return jsonify({"ok": True})
 
 
 
@@ -1471,6 +1488,7 @@ with app.app_context():
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     socketio.run(
         app,
         host=config.HOST,
