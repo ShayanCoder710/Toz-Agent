@@ -64,7 +64,7 @@ class UserSettings(db.Model):
     model = db.Column(db.String(200), nullable=False, default="")
     workspace = db.Column(db.String(1000), nullable=False, default="")
     effort = db.Column(db.String(16), nullable=False, default="medium")
-    language = db.Column(db.String(8), nullable=False, default="")
+    language = db.Column(db.String(8), nullable=False, default="en")
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 
 
@@ -172,7 +172,7 @@ class QueuedPrompt(db.Model):
         db.Integer, db.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False, index=True
     )
     content = db.Column(db.Text, nullable=False, default="")
-    language = db.Column(db.String(8), nullable=False, default="fa")
+    language = db.Column(db.String(8), nullable=False, default="en")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 
     def to_dict(self):
