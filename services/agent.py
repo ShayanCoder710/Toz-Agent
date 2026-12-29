@@ -2,6 +2,7 @@ import json
 import os
 import platform
 import shutil
+import sys
 
 import config
 from . import memory
@@ -82,6 +83,17 @@ def system_info():
     if os.name == "nt":
         shell = "PowerShell" if shutil.which("pwsh") or shutil.which("powershell") else "cmd"
         return "Windows", shell
+    if sys.platform == "darwin":
+        return "macOS", "bash"
+    try:
+        with open("/etc/os-release", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("PRETTY_NAME="):
+                    name = line.split("=", 1)[1].strip().strip('"')
+                    if name:
+                        return name, "bash"
+    except OSError:
+        pass
     return platform.system() or "Linux", "bash"
 
 
