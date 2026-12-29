@@ -1,3 +1,4 @@
+from . import facts
 from .llm import ModelClient
 from .tools import TOOL_SPECS
 
@@ -11,6 +12,7 @@ COMMAND_INFO = [
     ("clear", "cmd_clear"),
     ("compact", "cmd_compact"),
     ("memory", "cmd_memory"),
+    ("facts", "cmd_facts"),
     ("stats", "cmd_stats"),
     ("lang", "cmd_lang"),
     ("export", "cmd_export"),
@@ -140,6 +142,62 @@ def cmd_memory(arg, ctx):
     return "\n".join(lines)
 
 
+def cmd_facts(arg, ctx):
+    t = ctx["t"]
+    text = (arg or "").strip()
+    parts = text.split(None, 2)
+    action = parts[0].lower() if parts else "list"
+    try:
+        if action in ("add", "new"):
+            if len(parts) < 3:
+                return t("cmd_facts_usage")
+            kind = parts[1].lower()
+            content = parts[2]
+            title = ""
+            if kind in ("lesson", "lessons", "skill"):
+                title = " ".join(content.split()[:5])[:60]
+            fact_id = facts.add_fact(kind, content, title)
+            return t("cmd_facts_added", id=fact_id)
+        if action in ("edit", "update"):
+            if len(parts) < 3 or not parts[1].isdigit():
+                return t("cmd_facts_usage")
+            facts.update_fact(int(parts[1]), content=parts[2])
+            return t("cmd_facts_updated", id=parts[1])
+        if action in ("delete", "remove", "del"):
+            if len(parts) < 2 or not parts[1].isdigit():
+                return t("cmd_facts_usage")
+            facts.delete_fact(int(parts[1]))
+            return t("cmd_facts_deleted", id=parts[1])
+        if action == "search":
+            query = text[len(parts[0]) :].strip()
+            rows = facts.search_facts(query, limit=8)
+            if not rows:
+                return t("cmd_facts_search_empty")
+            lines = [t("cmd_facts_search_title", query=query)]
+            for row in rows:
+                snippet = " ".join(str(row["content"]).split())[:200]
+                title = f" ({row['title']})" if row["title"] else ""
+                lines.append(f"  #{row['id']} [{row['kind']}{title}] {snippet}")
+            return "\n".join(lines)
+        if action not in ("list", "show"):
+            return t("cmd_facts_usage")
+        rows = facts.list_facts()
+        if not rows:
+            return t("cmd_facts_empty")
+        lines = [t("cmd_facts_title", count=len(rows))]
+        for row in rows:
+            snippet = " ".join(str(row["content"]).split())
+            if len(snippet) > 220:
+                snippet = snippet[:220] + "..."
+            title = f" ({row['title']})" if row["title"] else ""
+            lines.append(f"  #{row['id']} [{row['kind']}{title}] {snippet}")
+        lines.append("")
+        lines.append(t("cmd_facts_foot"))
+        return "\n".join(lines)
+    except ValueError as exc:
+        return t("command_failed", error=str(exc))
+
+
 def cmd_stats(arg, ctx):
     data = ctx["stats"]()
     t = ctx["t"]
@@ -192,6 +250,7 @@ HANDLERS = {
     "clear": cmd_clear,
     "compact": cmd_compact,
     "memory": cmd_memory,
+    "facts": cmd_facts,
     "stats": cmd_stats,
     "lang": cmd_lang,
     "export": cmd_export,

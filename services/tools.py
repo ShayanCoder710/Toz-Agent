@@ -289,7 +289,7 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "recall",
-            "description": "Search past conversations for details that are not in the current chat (earlier decisions, paths, preferences, facts). Returns short matching snippets.",
+            "description": "Keyword search over saved facts (user profile, agent notes, lessons) and past conversations for details that are not in the current chat. Returns short matching snippets with fact ids.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -1215,7 +1215,7 @@ def tool_lesson(root, args, session):
 
 def tool_recall(root, args, session):
     try:
-        return memory.recall_conversations(args.get("query") or "")
+        return memory.recall(args.get("query") or "")
     except ValueError as exc:
         raise ToolError(str(exc))
 

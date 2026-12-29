@@ -1,122 +1,103 @@
-from pathlib import Path
-
-import config
-
-MEMORY_FILES = {
-    "memory": ("MEMORY.md", config.MEMORY_MAX_CHARS, "agent notes: environment, conventions, things learned"),
-    "user": ("USER.md", config.USER_MAX_CHARS, "user profile: preferences, language, style, expectations"),
-}
+from . import facts
 
 
-def memory_dir():
-    path = Path(config.MEMORY_DIR)
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def entry(target):
+def target_key(target):
     key = str(target or "memory").strip().lower()
     if key in ("agent", "notes", "self"):
         key = "memory"
-    if key not in MEMORY_FILES:
+    if key in ("profile", "preference", "preferences"):
+        key = "user"
+    if key not in ("memory", "user"):
         raise ValueError("target must be memory or user")
-    return key, MEMORY_FILES[key]
+    return key
 
 
-def file_path(target):
-    key, (name, _, _) = entry(target)
-    return memory_dir() / name
+def label_for(kind):
+    return "MEMORY.md" if kind == "memory" else "USER.md"
 
 
 def read_memory(target):
-    path = file_path(target)
-    if not path.is_file():
-        return ""
-    return path.read_text(encoding="utf-8", errors="replace")
+    return facts.kind_text(target_key(target))
 
 
 def snapshot():
     parts = []
     for target in ("memory", "user"):
         text = read_memory(target).strip()
-        _, (name, limit, _) = entry(target)
+        if target == "memory":
+            limit = facts.LIMITS["memory"][0]
+        else:
+            limit = facts.LIMITS["user"][0]
         if len(text) > limit:
             text = text[:limit].rstrip()
         if text:
-            parts.append(f"{name}:\n{text}")
+            parts.append(f"{label_for(target)}:\n{text}")
     return "\n\n".join(parts)
 
 
 def manage_memory(target, action, content="", old_text=""):
-    key, (name, limit, purpose) = entry(target)
+    kind = target_key(target)
+    label = label_for(kind)
     action = str(action or "").strip().lower()
     content = str(content or "").strip()
     old_text = str(old_text or "")
-    current = read_memory(target)
+    rows = facts.list_facts(kind)
     if action == "add":
         if not content:
             raise ValueError("content is required for add")
-        if content in current:
-            return f"{name} already has this note"
-        updated = (current.rstrip() + "\n" + content + "\n").lstrip("\n") if current.strip() else content + "\n"
+        if any(content.lower() in str(row["content"]).lower() for row in rows):
+            return f"{label} already has this note"
+        facts.add_fact(kind, content)
     elif action == "patch":
-        if not old_text or old_text not in current:
-            raise ValueError("old_text was not found in " + name)
+        if not old_text:
+            raise ValueError("old_text was not found in " + label)
         if not content:
             raise ValueError("content is required for patch")
-        updated = current.replace(old_text, content, 1)
+        found = next((row for row in rows if old_text in str(row["content"])), None)
+        if found is None:
+            raise ValueError("old_text was not found in " + label)
+        updated = str(found["content"]).replace(old_text, content, 1)
+        facts.update_fact(found["id"], content=updated)
     elif action == "remove":
         needle = old_text or content
         if not needle:
             raise ValueError("old_text or content is required for remove")
-        if needle not in current:
-            raise ValueError("text was not found in " + name)
-        lines = [line for line in current.splitlines() if needle not in line]
-        updated = "\n".join(lines).strip()
-        updated = updated + "\n" if updated else ""
+        matched = [
+            row
+            for row in rows
+            if needle in str(row["content"]) or needle in str(row["title"])
+        ]
+        if not matched:
+            raise ValueError("text was not found in " + label)
+        for row in matched:
+            facts.delete_fact(row["id"])
     else:
         raise ValueError("action must be add, patch or remove")
-    if len(updated.strip()) > limit:
-        raise ValueError(
-            f"{name} is full ({len(updated.strip())}/{limit} characters). "
-            "Remove or shorten old entries first."
-        )
-    file_path(target).write_text(updated, encoding="utf-8")
-    return f"{name} ({purpose}) updated: {len(updated.strip())}/{limit} characters"
+    text = facts.kind_text(kind)
+    limit = facts.LIMITS[kind][0]
+    return f"{label} ({facts.PURPOSES[kind]}) updated: {len(text)}/{limit} characters"
 
 
 def clear_memory(target):
     key = str(target or "all").strip().lower()
-    if key == "all":
-        for name in ("memory", "user"):
-            file_path(name).write_text("", encoding="utf-8")
-        from . import experience
-
-        experience.lesson_path().write_text("", encoding="utf-8")
-        return "all memory cleared"
-    if key == "lessons":
-        from . import experience
-
-        experience.lesson_path().write_text("", encoding="utf-8")
+    if key in ("all", ""):
+        count = facts.clear_facts()
+        return f"cleared {count} facts"
+    if key in ("lessons", "lesson"):
+        facts.clear_facts("lesson")
         return "lessons cleared"
-    entry(key)
-    file_path(key).write_text("", encoding="utf-8")
+    kind = target_key(key)
+    facts.clear_facts(kind)
     return f"{key} memory cleared"
 
 
 def recall_conversations(query, limit=None):
-    import re
-
     from extensions import db
     from models import Conversation, Message
     from services.commands import parse_command
 
-    limit = limit or config.RECALL_LIMIT
-    terms = [
-        term
-        for term in re.findall(r"[\w\u0600-\u06FF]+", str(query or "").lower())
-        if len(term) >= 2
-    ][:5]
+    limit = limit or 5
+    terms = facts.search_terms(query)[:5]
     if not terms:
         raise ValueError("query is required")
     rows = (
@@ -163,3 +144,31 @@ def recall_conversations(query, limit=None):
     if not picked:
         return "no matching past conversations"
     return "\n".join(picked)
+
+
+def recall(query, limit=None):
+    limit = limit or 5
+    words = facts.search_terms(query)
+    if not words:
+        raise ValueError("query is required")
+    lines = []
+    matched = facts.search_facts(query, limit=limit)
+    if matched:
+        lines.append("Saved facts:")
+        for row in matched:
+            title = f" ({row['title']})" if row["title"] else ""
+            snippet = " ".join(str(row["content"]).split())
+            if len(snippet) > 360:
+                snippet = snippet[:360] + " ..."
+            lines.append(f"- #{row['id']} [{row['kind']}{title}] {snippet}")
+    try:
+        history = recall_conversations(query, limit=limit)
+    except ValueError:
+        history = "no matching past conversations"
+    if history and history != "no matching past conversations":
+        lines.append("")
+        lines.append("Past conversations:")
+        lines.append(history)
+    if not lines:
+        return "no matching facts or past conversations"
+    return "\n".join(lines)

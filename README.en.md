@@ -9,9 +9,9 @@ Toz is a local AI agent that runs on your Linux, Windows or macOS laptop. Its fa
 - Connect to any OpenAI-compatible server with a server URL (Base URL), API key and model name. Set them in the Settings button in the sidebar or with environment variables.
 - Agent tools: run shell commands, read, write and edit files, list folders, search text in files and fetch web pages.
 - Live replies and every tool call with its input and result shown in the chat.
-- Slash commands with autocomplete in the message box: `/help`, `/models`, `/model`, `/status`, `/tools`, `/workspace`, `/clear`, `/compact`, `/memory`, `/stats`, `/lang`, `/export`.
+- Slash commands with autocomplete in the message box: `/help`, `/models`, `/model`, `/status`, `/tools`, `/workspace`, `/clear`, `/compact`, `/memory`, `/facts`, `/stats`, `/lang`, `/export`.
 - Self-evolution and learning from experience: after each important turn, the agent does a short review and saves stable notes in memory or in "learned lessons". On later tasks it searches and uses related lessons first, so it repeats fewer mistakes and takes fewer steps. Set `TOZ_LEARN=0` to turn this off.
-- Long-term memory and personalization: your profile (language, style, preferences) and the agent's notes live in `instance/memories/` and are given to the model in every chat. The `recall` tool searches past conversations, and `/memory` shows or clears memory.
+- Long-term memory and personalization: chat history, settings and your preferences are stored in SQLite. Facts (your profile, the agent's notes and learned lessons) live in the `facts` table of the same database and are given to the model in every chat. The Facts panel in the sidebar (or `/facts`) shows all of them and lets you add, edit or delete each fact. The `recall` tool uses keyword search over facts and past conversations, and `/memory` shows or clears memory. Old `instance/memories/` files are imported once into the table.
 - Lower token cost over time: the fixed part of the system prompt is separate from memory so server caching works better, long chats are summarized automatically, the agent reuses memory and learned lessons instead of rediscovering things, and the average tokens per reply is shown in `/stats` and the stats panel with a comparison to last week.
 - Send images in chat: paste (Ctrl+V), drag and drop, or pick a file with the image button. Images are resized for the model and sent only with that message; later messages keep a short path so `view_image` can look again.
 - Message queue with `/q`: the message is sent after the agent finishes. You can see queued messages and edit or delete them until they are sent. If you send a normal message while the agent is busy, the app asks whether to deliver it now or keep it in the queue.
@@ -211,9 +211,9 @@ You can also set these values with environment variables:
 - `browser`: open a page in headless Chromium, read text or take a screenshot. Needs Node.js, the `playwright` package and a Chromium, Chrome or Edge browser.
 - `generate_video`: make a short video from a text prompt.
 - `create_document`, `read_document`, `edit_document`: make, read and edit Word (`.docx`), PowerPoint (`.pptx`) and PDF files offline, including right-to-left Persian text.
-- `memory`: save, edit or remove stable notes in the user profile (`user`) and agent memory (`memory`).
+- `memory`: save, edit or remove stable notes in the user profile (`user`) and agent memory (`memory`) in the `facts` table.
 - `lesson`: save, search, list or remove learned lessons that apply in every chat.
-- `recall`: search messages of past conversations for old decisions, paths and preferences.
+- `recall`: keyword search over saved facts and past conversation messages for old decisions, paths and preferences.
 
 Generated images, audio and videos are shown in the chat. Tools only work inside the workspace and reject paths outside it.
 
@@ -224,7 +224,7 @@ Generated images, audio and videos are shown in the chat. Tools only work inside
 - `config.py`: app settings.
 - `extensions.py`: Flask extensions such as the database.
 - `models/`: database models.
-- `services/`: agent, model client, tools, commands, memory, learning and translations.
+- `services/`: agent, model client, tools, commands, facts storage (`facts.py`), memory, learning and translations.
 - `blueprints/`: Flask blueprints for routes.
 - `scripts/`: install, run and launcher scripts.
 - `templates/` and `static/`: chat page, CSS and JavaScript.

@@ -48,6 +48,14 @@ const el = {
     statLessons: $("#statLessons"),
     statTrend: $("#statTrend"),
     statsChart: $("#statsChart"),
+    factsBtn: $("#factsBtn"),
+    factsDrawer: $("#factsDrawer"),
+    factsClose: $("#factsClose"),
+    factsList: $("#factsList"),
+    factsForm: $("#factsForm"),
+    factKind: $("#factKind"),
+    factTitle: $("#factTitle"),
+    factContent: $("#factContent"),
     settingsBtn: $("#settingsBtn"),
     settingsDrawer: $("#settingsDrawer"),
     settingsClose: $("#settingsClose"),
@@ -140,6 +148,7 @@ const COMMANDS = [
     { name: "/clear", key: "cmd_clear" },
     { name: "/compact", key: "cmd_compact" },
     { name: "/memory", key: "cmd_memory" },
+    { name: "/facts", key: "cmd_facts" },
     { name: "/stats", key: "cmd_stats" },
     { name: "/lang", key: "cmd_lang" },
     { name: "/export", key: "cmd_export" },
@@ -1804,7 +1813,7 @@ async function selectFolder() {
 }
 
 function showDrawer(drawer, focusTarget) {
-    for (const item of [el.statsDrawer, el.settingsDrawer, el.foldersDrawer]) {
+    for (const item of [el.statsDrawer, el.factsDrawer, el.settingsDrawer, el.foldersDrawer]) {
         if (item === drawer) continue;
         item.classList.remove("is-open");
         item.setAttribute("aria-hidden", "true");
@@ -1816,7 +1825,7 @@ function showDrawer(drawer, focusTarget) {
 }
 
 function closeDrawers() {
-    for (const item of [el.statsDrawer, el.settingsDrawer, el.foldersDrawer]) {
+    for (const item of [el.statsDrawer, el.factsDrawer, el.settingsDrawer, el.foldersDrawer]) {
         item.classList.remove("is-open");
         item.setAttribute("aria-hidden", "true");
     }
@@ -1857,6 +1866,158 @@ async function openStats() {
 function closeStats() {
     closeDrawers();
     el.statsBtn.focus();
+}
+
+const FACT_KIND_KEYS = {
+    user: "facts_kind_user",
+    memory: "facts_kind_memory",
+    lesson: "facts_kind_lesson",
+};
+
+async function openFacts() {
+    showDrawer(el.factsDrawer, el.factsClose);
+    await loadFacts();
+}
+
+function closeFacts() {
+    closeDrawers();
+    el.factsBtn.focus();
+}
+
+function renderFacts(rows) {
+    el.factsList.innerHTML = "";
+    if (!rows.length) {
+        const empty = document.createElement("p");
+        empty.className = "drawer-note";
+        empty.textContent = tr("facts_empty");
+        el.factsList.append(empty);
+        return;
+    }
+    for (const fact of rows) {
+        const card = document.createElement("div");
+        card.className = "fact-card";
+        card.dataset.id = String(fact.id);
+        const head = document.createElement("div");
+        head.className = "fact-head";
+        const kind = document.createElement("span");
+        kind.className = "fact-kind";
+        kind.textContent = tr(FACT_KIND_KEYS[fact.kind] || "facts_kind_memory");
+        head.append(kind);
+        if (fact.title) {
+            const title = document.createElement("strong");
+            title.className = "fact-title";
+            title.textContent = fact.title;
+            head.append(title);
+        }
+        const body = document.createElement("p");
+        body.className = "fact-content";
+        body.textContent = fact.content;
+        const actions = document.createElement("div");
+        actions.className = "fact-actions";
+        for (const [action, label] of [["edit", "facts_edit"], ["delete", "facts_delete"]]) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "ghost-btn";
+            button.dataset.action = action;
+            button.textContent = tr(label);
+            actions.append(button);
+        }
+        card.append(head, body, actions);
+        el.factsList.append(card);
+    }
+}
+
+async function loadFacts() {
+    try {
+        const data = await api("/api/facts");
+        renderFacts(data.facts || []);
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+function startEditFact(card) {
+    if (card.querySelector(".fact-edit")) return;
+    const body = card.querySelector(".fact-content");
+    const actions = card.querySelector(".fact-actions");
+    const titleInput = document.createElement("input");
+    titleInput.type = "text";
+    titleInput.className = "fact-edit-title";
+    titleInput.maxLength = 120;
+    titleInput.placeholder = tr("facts_title_ph");
+    titleInput.value = card.querySelector(".fact-title")?.textContent || "";
+    const editor = document.createElement("textarea");
+    editor.className = "fact-edit";
+    editor.rows = 3;
+    editor.maxLength = 1500;
+    editor.value = body.textContent;
+    body.replaceWith(titleInput, editor);
+    actions.innerHTML = "";
+    for (const [action, label] of [["save", "facts_save"], ["cancel", "facts_cancel"]]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "ghost-btn";
+        button.dataset.action = action;
+        button.textContent = tr(label);
+        actions.append(button);
+    }
+    editor.focus();
+}
+
+async function saveFact(card) {
+    const id = card.dataset.id;
+    const content = card.querySelector(".fact-edit")?.value.trim() || "";
+    const title = card.querySelector(".fact-edit-title")?.value.trim() || "";
+    if (!content) {
+        toast(tr("facts_need_content"), "warning");
+        return;
+    }
+    try {
+        await api(`/api/facts/${id}`, {
+            method: "PUT",
+            body: JSON.stringify({ title, content }),
+        });
+        toast(tr("facts_saved"), "success");
+        await loadFacts();
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+async function deleteFact(card) {
+    if (!window.confirm(tr("facts_delete_confirm"))) return;
+    try {
+        await api(`/api/facts/${card.dataset.id}`, { method: "DELETE" });
+        toast(tr("facts_deleted"), "success");
+        await loadFacts();
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+async function addFact(event) {
+    event.preventDefault();
+    const content = el.factContent.value.trim();
+    if (!content) {
+        toast(tr("facts_need_content"), "warning");
+        return;
+    }
+    try {
+        await api("/api/facts", {
+            method: "POST",
+            body: JSON.stringify({
+                kind: el.factKind.value,
+                title: el.factTitle.value.trim(),
+                content,
+            }),
+        });
+        el.factTitle.value = "";
+        el.factContent.value = "";
+        toast(tr("facts_added"), "success");
+        await loadFacts();
+    } catch (err) {
+        toast(err.message, "error");
+    }
 }
 
 function syncUltra() {
@@ -2463,6 +2624,21 @@ function bindEvents() {
 
     el.statsBtn.addEventListener("click", openStats);
     el.statsClose.addEventListener("click", closeStats);
+    if (el.factsBtn) el.factsBtn.addEventListener("click", openFacts);
+    if (el.factsClose) el.factsClose.addEventListener("click", closeFacts);
+    if (el.factsForm) el.factsForm.addEventListener("submit", addFact);
+    if (el.factsList) {
+        el.factsList.addEventListener("click", (event) => {
+            const button = event.target.closest("button[data-action]");
+            if (!button) return;
+            const card = button.closest(".fact-card");
+            if (!card) return;
+            if (button.dataset.action === "edit") startEditFact(card);
+            else if (button.dataset.action === "delete") deleteFact(card);
+            else if (button.dataset.action === "save") saveFact(card);
+            else if (button.dataset.action === "cancel") loadFacts();
+        });
+    }
     if (el.quitBtn) el.quitBtn.addEventListener("click", openQuitConfirm);
     if (el.quitConfirmYes) el.quitConfirmYes.addEventListener("click", confirmQuit);
     if (el.quitConfirmNo) el.quitConfirmNo.addEventListener("click", closeQuitConfirm);
@@ -2484,6 +2660,7 @@ function bindEvents() {
             if (el.effortMenu && !el.effortMenu.hidden) toggleEffortMenu(false);
             if (
                 el.statsDrawer.classList.contains("is-open") ||
+                el.factsDrawer.classList.contains("is-open") ||
                 el.settingsDrawer.classList.contains("is-open") ||
                 el.foldersDrawer.classList.contains("is-open")
             ) closeDrawers();

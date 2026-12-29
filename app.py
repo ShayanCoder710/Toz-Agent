@@ -33,7 +33,7 @@ from models import (
     parse_attachments,
     conversation_workspace,
 )
-from services import experience, learning, memory
+from services import experience, facts, learning, memory
 from services.commands import parse_command, run_command
 from services.i18n import TRANSLATIONS, get_lang, t, translate
 from services.llm import ModelClient, ModelError, normalize_base_url
@@ -696,6 +696,46 @@ def user_stats(user_id):
 @settings_bp.get("/api/stats")
 def stats():
     return jsonify(user_stats(LOCAL_USER_ID))
+
+
+@settings_bp.get("/api/facts")
+def list_facts():
+    return jsonify({"facts": facts.list_facts()})
+
+
+@settings_bp.post("/api/facts")
+def add_fact():
+    payload = request.get_json(silent=True) or {}
+    try:
+        fact_id = facts.add_fact(
+            payload.get("kind") or "memory",
+            payload.get("content") or "",
+            payload.get("title") or "",
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"fact": facts.get_fact(fact_id)}), 201
+
+
+@settings_bp.put("/api/facts/<int:fact_id>")
+def update_fact(fact_id):
+    payload = request.get_json(silent=True) or {}
+    title = payload.get("title") if "title" in payload else None
+    content = payload.get("content") if "content" in payload else None
+    try:
+        facts.update_fact(fact_id, content=content, title=title)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"fact": facts.get_fact(fact_id)})
+
+
+@settings_bp.delete("/api/facts/<int:fact_id>")
+def delete_fact(fact_id):
+    try:
+        facts.delete_fact(fact_id)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 404
+    return jsonify({"deleted": fact_id})
 
 
 @settings_bp.get("/api/running")
@@ -1776,6 +1816,7 @@ with app.app_context():
     db.create_all()
     ensure_schema()
     ensure_local_user()
+    facts.migrate_files()
 
 
 if __name__ == "__main__":

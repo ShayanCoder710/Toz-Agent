@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Variable.woff2', v='2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='22') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='23') }}">
 </head>
 <body>
     <a class="skip-link" href="#input">{{ t('skip_to_input') }}</a>
@@ -61,6 +61,10 @@
                     <button type="button" class="ghost-btn" id="statsBtn">
                         <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
                         <span>{{ t('stats_button') }}</span>
+                    </button>
+                    <button type="button" class="ghost-btn" id="factsBtn">
+                        <i class="bi bi-journal-bookmark" aria-hidden="true"></i>
+                        <span>{{ t('facts_button') }}</span>
                     </button>
                     <button type="button" class="ghost-btn" id="quitBtn">
                         <i class="bi bi-power" aria-hidden="true"></i>
@@ -197,6 +201,43 @@
             <p class="drawer-note">{{ t('stats_note') }}</p>
         </aside>
 
+        <aside class="drawer" id="factsDrawer" aria-label="{{ t('facts_title') }}" aria-hidden="true">
+            <div class="drawer-head">
+                <div>
+                    <span class="eyebrow">{{ t('facts_eyebrow') }}</span>
+                    <h2>{{ t('facts_title') }}</h2>
+                </div>
+                <button type="button" class="icon-btn" id="factsClose" aria-label="{{ t('facts_close') }}">
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </button>
+            </div>
+            <p class="drawer-note">{{ t('facts_note') }}</p>
+            <div class="facts-list" id="factsList"></div>
+            <form class="facts-form" id="factsForm" novalidate>
+                <p class="section-label">{{ t('facts_add_title') }}</p>
+                <div class="field">
+                    <label for="factKind">{{ t('facts_kind') }}</label>
+                    <select id="factKind" name="kind">
+                        <option value="user">{{ t('facts_kind_user') }}</option>
+                        <option value="memory">{{ t('facts_kind_memory') }}</option>
+                        <option value="lesson">{{ t('facts_kind_lesson') }}</option>
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="factTitle">{{ t('facts_title_label') }}</label>
+                    <input id="factTitle" name="title" type="text" maxlength="120" autocomplete="off" placeholder="{{ t('facts_title_ph') }}">
+                </div>
+                <div class="field">
+                    <label for="factContent">{{ t('facts_content') }}</label>
+                    <textarea id="factContent" name="content" rows="3" maxlength="1500" placeholder="{{ t('facts_content_ph') }}"></textarea>
+                </div>
+                <button type="submit" class="auth-submit">
+                    <span>{{ t('facts_add') }}</span>
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                </button>
+            </form>
+        </aside>
+
         <aside class="drawer drawer-right" id="settingsDrawer" aria-label="{{ t('settings_title') }}" aria-hidden="true">
             <div class="drawer-head">
                 <div>
@@ -313,6 +354,6 @@
     <script>window.TOZ_LANG = {{ lang|tojson }}; window.TOZ_I18N = {{ js_i18n|tojson }};</script>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
-    <script type="module" src="{{ url_for('static', filename='js/app.js', v='26') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/app.js', v='27') }}"></script>
 </body>
 </html>

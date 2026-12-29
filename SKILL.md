@@ -69,7 +69,7 @@ Use for Word (.docx), PowerPoint (.pptx) and PDF (.pdf) files.
 Use to turn experience into reusable lessons.
 1. Before a familiar task, search lessons with the `lesson` tool (action `search`) using key words.
 2. When a task succeeds in a non-obvious way, or fails for a reason worth remembering, save one short lesson: a name of 2 to 5 words and one or two sentences with what to do, when and why.
-3. Prefer updating an existing lesson over adding a near duplicate. Do not store secrets or one-off facts; put facts in memory or the user profile.
+3. Prefer updating an existing lesson over adding a near duplicate. Do not store secrets or one-off facts; put facts in memory or the user profile. All facts live in the SQLite facts table; the user can view, edit or delete them in the Facts panel or with `/facts`.
 4. When the user corrects your style, language or workflow, save that in the user profile with the `memory` tool.
 5. Use `recall` to find facts from earlier conversations when the current chat does not have them.
 
@@ -81,9 +81,9 @@ Use to turn experience into reusable lessons.
 
 ## tools-guide
 - `todo`: plan multi-step work with a short list and update status as you go.
-- `memory`: save stable facts about the user or this project. Keep entries short. Target `user` is the user profile (language, style, preferences); target `memory` is agent notes about projects and the environment.
-- `lesson`: save, search, list or remove lessons learned from experience. These persist across chats and appear in the prompt. The `/memory` command shows or clears the user profile, agent notes and lessons.
-- `recall`: search messages of past conversations for facts, paths and decisions that are not in the current chat.
+- `memory`: save stable facts about the user or this project in the SQLite facts table. Keep entries short. Target `user` is the user profile (language, style, preferences); target `memory` is agent notes about projects and the environment.
+- `lesson`: save, search, list or remove lessons learned from experience. These persist across chats and appear in the prompt. The `/memory` command shows or clears the user profile, agent notes and lessons; `/facts` and the Facts panel list, add, edit and delete them by id.
+- `recall`: keyword search over saved facts and messages of past conversations for facts, paths and decisions that are not in the current chat.
 - `clarify`: ask the user a question when a missing answer blocks the work.
 - `browser`: open a page in headless Chromium, run simple steps (click, fill, wait), read text, take a screenshot. Use it for pages that need JavaScript.
 - `generate_image`, `edit_image`, `generate_speech`, `generate_video`: make images, edit an existing image, make voice messages and short videos. They use the OpenAI-compatible media endpoints on the configured server, pick a matching model from `/models` when none is set, and fall back to local speech (espeak-ng, espeak, pico2wave, `say` or Windows SAPI) when no speech model exists. Results are saved to `generated/` by default and shown in the chat as image, audio player or video player. Optional env vars: `TOZ_IMAGE_MODEL`, `TOZ_TTS_MODEL`, `TOZ_VIDEO_MODEL`.
