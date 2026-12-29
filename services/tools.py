@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 import urllib.error
@@ -532,7 +533,39 @@ def tool_run_command(root, args, session=None):
         stderr=subprocess.PIPE,
         text=True,
         errors="replace",
+        start_new_session=(os.name != "nt"),
+        creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0),
     )
+
+    def kill_tree():
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                try:
+                    proc.terminate()
+                except (ProcessLookupError, OSError):
+                    pass
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    try:
+                        proc.kill()
+                    except (ProcessLookupError, OSError):
+                        pass
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    pass
     start = time.time()
     cancelled = False
     timed_out = False
@@ -545,15 +578,7 @@ def tool_run_command(root, args, session=None):
             break
         time.sleep(0.2)
     if cancelled:
-        try:
-            proc.terminate()
-            proc.wait(timeout=5)
-        except (subprocess.TimeoutExpired, OSError):
-            try:
-                proc.kill()
-                proc.wait(timeout=5)
-            except (subprocess.TimeoutExpired, OSError):
-                pass
+        kill_tree()
         stdout = ""
         stderr = ""
         try:
@@ -563,11 +588,7 @@ def tool_run_command(root, args, session=None):
         partial = stdout if isinstance(stdout, str) else ""
         raise ToolError(f"command cancelled by user\n{partial[:2000]}")
     if timed_out:
-        try:
-            proc.kill()
-            proc.wait(timeout=5)
-        except (subprocess.TimeoutExpired, OSError):
-            pass
+        kill_tree()
         stdout = ""
         try:
             stdout, _ = proc.communicate(timeout=5)
