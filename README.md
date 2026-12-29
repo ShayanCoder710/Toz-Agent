@@ -1,54 +1,54 @@
-# توز
+# Toz
 
-[English](README.en.md) | فارسی
+[فارسی](README.fa.md) | English
 
-توز یک ایجنت هوش مصنوعی محلی است که روی لپ‌تاپ لینوکسی، ویندوزی یا مک تو اجرا می‌شود. ظاهر آن همان وب‌اپ گفتگوی تیره و مینیمال است، اما پشت آن یک ایجنت کامل با ابزار، فرمان و اتصال به هر سرور سازگار با OpenAI کار می‌کند.
+Toz is a local AI agent that runs on your Linux, Windows or macOS laptop. Its face is a dark, minimal chat web app, and behind it is a full agent with tools, commands and support for any OpenAI-compatible server.
 
-## امکانات
+## Features
 
-- اتصال به هر سرور سازگار با OpenAI با نشانی سرور (Base URL)، کلید API و نام مدل. این تنظیمات را از دکمهٔ «تنظیمات» در سایدبار وارد کن یا با متغیرهای محیطی بده.
-- ابزارهای ایجنت: اجرای فرمان شل، خواندن، نوشتن و ویرایش فایل، فهرست پوشه، جستجوی متن در فایل‌ها و دریافت صفحهٔ وب.
-- نمایش زندهٔ پاسخ و نمایش هر فراخوانی ابزار با ورودی و نتیجه در گفتگو.
-- فرمان‌های اسلش با پیشنهاد خودکار در کادر پیام: `/help`، `/models`، `/model`، `/status`، `/tools`، `/workspace`، `/clear`، `/compact`، `/memory`، `/facts`، `/stats`، `/lang`، `/export`.
-- خودتکاملی و یادگیری از تجربه: پس از هر کار مهم، ایجنت یک بازبینی کوتاه انجام می‌دهد و نکته‌های پایدار را در حافظه یا «مهارت‌های آموخته» ذخیره می‌کند. در کارهای بعدی اول مهارت‌های مرتبط را جستجو و استفاده می‌کند، پس اشتباه تکراری کمتر و مراحل کوتاه‌تر می‌شود. اگر بخواهی این کار خاموش شود، `TOZ_LEARN=0` بگذار.
-- حافظهٔ بلندمدت و شخصی‌سازی: تاریخچهٔ گفتگو، تنظیمات و ترجیح‌های تو در SQLite ذخیره می‌شوند. دانسته‌ها (پروفایل تو، یادداشت‌های ایجنت و مهارت‌های آموخته) در جدول `facts` همان دیتابیس‌اند و در همهٔ گفتگوها به مدل داده می‌شوند. پنجرهٔ «دانسته‌ها» در سایدبار (یا `/facts`) همه را نشان می‌دهد و می‌توانی اضافه، ویرایش یا پاک کنی. ابزار `recall` با جستجوی کلیدواژه در دانسته‌ها و گفتگوهای قبلی جواب می‌دهد و `/memory` حافظه را نشان می‌دهد یا پاک می‌کند. فایل‌های قدیمی `instance/memories/` یک بار به جدول منتقل می‌شوند.
-- کاهش هزینهٔ توکن با گذر زمان: بخش ثابت دستور سیستم جدا از حافظه است تا کش سرور بهتر کار کند، خلاصه‌سازی خودکار گفتگوی طولانی فعال است، ایجنت از حافظه و مهارت‌های آموخته به‌جای کشف دوباره استفاده می‌کند و میانگین توکن هر پاسخ در `/stats` و پنجرهٔ آمار با مقایسه با هفتهٔ قبل دیده می‌شود.
-- فرستادن تصویر در چت: تصویر را در کادر پیام بچسبان (Ctrl+V)، بکش و رها کن یا با دکمهٔ تصویر انتخاب کن. تصویر برای مدل کوچک‌تر می‌شود و فقط در همان پیام به مدل می‌رود؛ در پیام‌های بعدی جای آن یک مسیر کوتاه می‌ماند تا با `view_image` دوباره دیده شود.
-- صف پیام با `/q`: پیام بعد از پایان کار ایجنت فرستاده می‌شود. پیام‌های در صف را می‌بینید و تا وقتی نفرستاده نشده‌اند ویرایش یا حذف می‌کنید. اگر وسط کار ایجنت پیام معمولی بفرستید، برنامه تایید می‌گیرد تا همان لحظه به ایجنت برسد یا در صف بماند.
-- گفتگوهای ذخیره‌شده در SQLite، تغییر نام و حذف گفتگو، آمار با نمودار.
-- در گفتگوهای طولانی، پیام‌های قدیمی خودکار خلاصه می‌شوند تا مدل همیشه فقط خلاصه و پیام‌های تازه را ببیند. با `/compact` می‌توانی همین کار را دستی انجام دهی. شمار توکن هر پاسخ و مدت آن کنار ساعت پاسخ دیده می‌شود و `/status` جمع توکن‌های گفتگو و وضعیت خلاصه را نشان می‌دهد.
-- بستن کامل برنامه از دکمهٔ «بستن توز» در سایدبار. با این دکمه سرور محلی خاموش می‌شود و کار ایجنت متوقف می‌شود.
-- رابط فارسی (راست‌به‌چپ) و انگلیسی (چپ‌به‌راست).
+- Connect to any OpenAI-compatible server with a server URL (Base URL), API key and model name. Set them in the Settings button in the sidebar or with environment variables.
+- Agent tools: run shell commands, read, write and edit files, list folders, search text in files and fetch web pages.
+- Live replies and every tool call with its input and result shown in the chat.
+- Slash commands with autocomplete in the message box: `/help`, `/models`, `/model`, `/status`, `/tools`, `/workspace`, `/clear`, `/compact`, `/memory`, `/facts`, `/stats`, `/lang`, `/export`.
+- Self-evolution and learning from experience: after each important turn, the agent does a short review and saves stable notes in memory or in "learned lessons". On later tasks it searches and uses related lessons first, so it repeats fewer mistakes and takes fewer steps. Set `TOZ_LEARN=0` to turn this off.
+- Long-term memory and personalization: chat history, settings and your preferences are stored in SQLite. Facts (your profile, the agent's notes and learned lessons) live in the `facts` table of the same database and are given to the model in every chat. The Facts panel in the sidebar (or `/facts`) shows all of them and lets you add, edit or delete each fact. The `recall` tool uses keyword search over facts and past conversations, and `/memory` shows or clears memory. Old `instance/memories/` files are imported once into the table.
+- Lower token cost over time: the fixed part of the system prompt is separate from memory so server caching works better, long chats are summarized automatically, the agent reuses memory and learned lessons instead of rediscovering things, and the average tokens per reply is shown in `/stats` and the stats panel with a comparison to last week.
+- Send images in chat: paste (Ctrl+V), drag and drop, or pick a file with the image button. Images are resized for the model and sent only with that message; later messages keep a short path so `view_image` can look again.
+- Message queue with `/q`: the message is sent after the agent finishes. You can see queued messages and edit or delete them until they are sent. If you send a normal message while the agent is busy, the app asks whether to deliver it now or keep it in the queue.
+- Saved conversations in SQLite, rename and delete, stats with a chart.
+- In long chats, old messages are summarized automatically so the model always sees only the summary and recent messages. `/compact` does the same by hand. The token count and duration of each reply appear next to its clock time, and `/status` shows the conversation token total and summary state.
+- Fully close the app from the "Quit Toz" button in the sidebar. It stops the local server and any running agent work.
+- Persian (right-to-left) and English (left-to-right) interface.
 
-## نصب با یک دستور
+## Install with one command
 
-روی لینوکس یا macOS:
+On Linux or macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.sh | bash
 ```
 
-روی ویندوز (در cmd یا PowerShell):
+On Windows (in cmd or PowerShell):
 
 ```powershell
 curl.exe -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
 ```
 
-در PowerShell می‌توانی به‌جای آن از این هم استفاده کنی:
+In PowerShell you can also use:
 
 ```powershell
 irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.ps1 | iex
 ```
 
-در PowerShell کلمهٔ `curl` به دستور دیگری اشاره می‌کند؛ پس `curl.exe` بنویس.
+In PowerShell the word `curl` points to another command, so write `curl.exe`.
 
-پس از نصب، «Toz Agent» در فهرست برنامه‌ها می‌آید: در لینوکس در منوی برنامه‌ها و روی دسکتاپ، در ویندوز در منوی Start، روی دسکتاپ و در فهرست برنامه‌های نصب‌شده، و در مک در Launchpad و Spotlight. با باز کردن آن یا دستور `toz` در ترمینال تازه، برنامه اجرا و مرورگر باز می‌شود.
+After install, "Toz Agent" appears in your app list: in the applications menu and on the desktop on Linux, in the Start Menu, on the desktop and in installed apps on Windows, and in Launchpad and Spotlight on macOS. Open it, or run `toz` in a new terminal, to start the app and open the browser.
 
-اگر توز را قبلاً نصب کرده باشی و دستور نصب را دوباره بزنی، فقط توز به‌روز می‌شود و نصب از نو انجام نمی‌شود.
+If Toz is already installed and you run the install command again, it only updates Toz and does not install it from scratch.
 
-## نصب با pip
+## Install with pip
 
-به Python 3.10 یا تازه‌تر و pip نیاز داری. بهتر است در محیط مجازی نصب کنی:
+You need Python 3.10 or newer and pip. A virtual environment is recommended:
 
 ```bash
 python3 -m venv toz-env
@@ -57,7 +57,7 @@ pip install "git+https://github.com/ShayanCoder710/Toz-Agent.git"
 toz
 ```
 
-روی ویندوز (در PowerShell):
+On Windows (PowerShell):
 
 ```powershell
 py -m venv toz-env
@@ -66,91 +66,101 @@ pip install "git+https://github.com/ShayanCoder710/Toz-Agent.git"
 toz
 ```
 
-یا مخزن را clone کن و داخل آن `pip install .` را اجرا کن.
+You can also clone the repository and run `pip install .` inside the clone.
 
-با این روش دستور `toz` نصب می‌شود با زیرفرمان‌های `toz` (اجرا)، `toz help`، `toz update` (به‌روزرسانی با pip از مخزن گیت‌هاب)، `toz doctor` و `toz uninstall` (نمایش دستور حذف با pip).
+This installs the `toz` command with these subcommands:
 
-در نصب با pip، گفتگوها، تنظیمات، فایل‌های فرستاده‌شده و حافظه در `~/.toz` (در ویندوز `%USERPROFILE%\.toz`) می‌مانند، نه در مخزن. با متغیر `TOZ_DATA_DIR` می‌توانی پوشهٔ دیگری بدهی. ابزار مرورگر به Node.js و موتور صدای محلی به `ffmpeg`/`espeak-ng` نیاز دارد.
+- `toz` — start Toz and open the browser
+- `toz help` — show help
+- `toz update` — update with `pip install --upgrade` from the GitHub repository
+- `toz doctor` — check dependencies
+- `toz uninstall` — show the pip uninstall command
 
-## به‌روزرسانی
+With a pip install, chat history, settings, uploads and memory are kept in `~/.toz` (`%USERPROFILE%\.toz` on Windows), not in the repository. Set `TOZ_DATA_DIR` to use another folder. The app still needs `git` for `toz update`, Node.js for the browser tool and `ffmpeg`/`espeak-ng` for local speech if you want those tools.
 
-پس از نصب، در لینوکس یا macOS (در ویندوز `toz` در cmd) کافی است بزنی:
+## Update
+
+After a one-command install, on Linux or macOS (on Windows use `toz` in cmd) run:
 
 ```bash
 toz update
 ```
 
-یا اسکریپت به‌روزرسانی را مستقیم اجرا کنی.
+Or run the update script directly.
 
-روی لینوکس یا macOS:
+On Linux or macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/update.sh | bash
 ```
 
-روی ویندوز (در cmd یا PowerShell):
+On Windows (in cmd or PowerShell):
 
 ```powershell
 curl.exe -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/update.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
 ```
 
-در PowerShell می‌توانی به‌جای آن از این هم استفاده کنی:
+In PowerShell you can also use:
 
 ```powershell
 irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/update.ps1 | iex
 ```
 
-فایل‌های جدید گرفته می‌شوند و وابستگی‌ها دوباره نصب می‌شوند. بعد برنامه را ببند و دوباره باز کن.
+New files are fetched and dependencies are installed again. Then close the app and open it again.
 
-## دستورها
+## Commands
 
-پس از نصب با دستور یک‌خطی، این دستورها در دسترس‌اند (در ویندوز در cmd):
+After a one-command install these commands are available (in cmd on Windows):
 
-- `toz` — اجرای توز و باز کردن مرورگر
-- `toz help` — نمایش همین فهرست
-- `toz update` — به‌روزرسانی توز
-- `toz doctor` — بررسی وابستگی‌ها
-- `toz uninstall` — حذف کامل توز
+- `toz` — start Toz and open the browser
+- `toz help` — show this list
+- `toz update` — update Toz
+- `toz doctor` — check dependencies
+- `toz uninstall` — remove Toz and all its data
 
-## بررسی وابستگی‌ها
+With a pip install the subcommands are the same, but `toz update` uses pip.
 
-برای دیدن اینکه کدام ابزار کار می‌کند و چه چیزی کم است، بزن:
+## Check dependencies
+
+To see which tool works and what is missing, run:
 
 ```bash
 toz doctor
 ```
 
-این دستور پایتون و بسته‌هایش، git، پوسته، Node.js، Playwright، مرورگر و موتور صدا را بررسی می‌کند و برای هر کدام می‌گوید سالم است یا چه چیزی نصب نیست. در ویندوز `toz doctor` را در cmd اجرا کن.
+It checks Python and its packages, git, shell, Node.js, Playwright, a browser and the speech engine, and tells you for each one whether it is healthy or what is not installed. On Windows run `toz doctor` in cmd.
 
-## حذف
+## Remove
 
-پس از نصب، در لینوکس یا macOS بزن `toz uninstall` و در ویندوز `toz uninstall` را در cmd اجرا کن. این دستور همه چیز، از جمله گفتگوها و تنظیمات، را حذف می‌کند. اگر با pip نصب کرده‌ای، `pip uninstall toz-agent` را بزن و برای پاک کردن گفتگوها و حافظه پوشهٔ `~/.toz` را هم پاک کن.
+After a one-command install, run `toz uninstall` on Linux or macOS, or in cmd on Windows. It removes everything, including chats and settings.
 
-یا اسکریپت حذف را مستقیم اجرا کن.
+Or run the uninstall script directly.
 
-روی لینوکس یا macOS:
+On Linux or macOS:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/uninstall.sh | bash
 ```
 
-روی ویندوز (در cmd یا PowerShell):
+On Windows (in cmd or PowerShell):
 
 ```powershell
 curl.exe -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/uninstall.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
 ```
 
-در PowerShell می‌توانی به‌جای آن از این هم استفاده کنی:
+In PowerShell you can also use:
 
 ```powershell
 irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/uninstall.ps1 | iex
 ```
 
-این دستور میان‌برها، دستور `toz` و پوشهٔ `~/Toz-Agent` (در ویندوز `%USERPROFILE%\Toz-Agent`) را همراه با گفتگوها و تنظیمات حذف می‌کند. پیش از حذف تایید می‌گیرد. برای حذف بدون پرسش، در لینوکس یا مک از `| bash -s -- --yes` استفاده کن. در ویندوز هم می‌توانی از بخش برنامه‌های نصب‌شده حذفش کنی.
+This removes the shortcuts, the `toz` command and the `~/Toz-Agent` folder (on Windows `%USERPROFILE%\Toz-Agent`) together with chats and settings. It asks for confirmation first. To skip the question on Linux or macOS use `| bash -s -- --yes`. On Windows you can also remove it from installed apps.
 
-## اجرا
+For a pip install run `pip uninstall toz-agent`, and delete `~/.toz` if you also want to remove chats, settings and memory.
 
-روی لینوکس یا مک:
+## Run from source
+
+On Linux or macOS:
 
 ```bash
 python3 -m venv .venv
@@ -158,7 +168,7 @@ python3 -m venv .venv
 .venv/bin/python app.py
 ```
 
-روی ویندوز (در PowerShell):
+On Windows (in PowerShell):
 
 ```powershell
 python -m venv .venv
@@ -166,59 +176,55 @@ python -m venv .venv
 .venv\Scripts\python app.py
 ```
 
-سپس `http://127.0.0.1:7171` را باز کن. روی ویندوز اگر پایتون با دستور `python` شناخته نشد، از `py` استفاده کن.
+Then open `http://127.0.0.1:7171`. On Windows, if Python is not known by `python`, use `py`.
 
-## تنظیم اتصال
+## Connection settings
 
-نشانی سرور، کلید API، نام مدل و پوشهٔ کاری را از دکمهٔ «تنظیمات» وارد کن. با دکمهٔ «دریافت مدل‌ها» می‌توانی فهرست مدل‌های سرور را بگیری. سطح تلاش مدل را از دکمهٔ کنار کادر پیام بین low، medium، high، max و ultra انتخاب کن؛ این مقدار به صورت `reasoning_effort` به سرور فرستاده می‌شود. پوشهٔ کاری محلی است که ابزارها در آن کار می‌کنند؛ پیش‌فرض ریشهٔ پروژه است.
+Enter the server URL, API key, model name and workspace folder in Settings. Use "Load models" to get the server's model list. Pick the model effort next to the input box from low, medium, high, max and ultra; it is sent to the server as `reasoning_effort`. The workspace is the local folder where tools work; the project root is the default for a one-command install, and `~/.toz` for a pip install.
 
-در تنظیمات می‌توانی چند پروفایل مدل بسازی (مثلاً اگنس و GLM، هر کدام با نشانی، کلید و مدل خودش). روی هر پروفایل کلیک کن تا فعال شود. با دکمه‌های مداد و سطل هر پروفایل را ویرایش یا حذف کن.
+In Settings you can save several model profiles (for example Agnes and GLM, each with its own URL, key and model). Click a profile to activate it. Use the pencil and trash buttons to edit or delete a profile.
 
-می‌توانی این مقدارها را با متغیر محیطی هم بدهی:
+You can also set these values with environment variables:
 
 - `TOZ_BASE_URL`
 - `TOZ_API_KEY`
 - `TOZ_MODEL`
 - `TOZ_WORKSPACE`
 - `TOZ_SECRET_KEY`
-- `TOZ_LEARN` (با `0` یادگیری خودکار خاموش می‌شود)
-- `TOZ_DATA_DIR` (پوشهٔ گفتگوها، فایل‌ها و حافظه)
+- `TOZ_LEARN` (`0` turns automatic learning off)
+- `TOZ_DATA_DIR` (folder for chats, uploads and memory)
 
-## ابزارها
+## Tools
 
-- `run_command`: اجرای فرمان شل در پوشهٔ کاری با مهلت زمانی. روی لینوکس bash و روی ویندوز PowerShell (یا cmd) استفاده می‌شود.
-- `read_file`: خواندن فایل با شمارهٔ خط.
-- `write_file`: ساخت یا بازنویسی فایل.
-- `edit_file`: جایگزینی دقیق یک بخش از فایل.
-- `list_directory`: فهرست فایل‌ها و پوشه‌ها.
-- `search_files`: جستجوی عبارت باقاعده در فایل‌ها.
-- `fetch_url`: دریافت متن یک نشانی وب.
-- `generate_image`: ساخت تصویر از دستور متنی.
-- `edit_image`: ویرایش تصویر موجود (تغییر پس‌زمینه، حذف یا اضافه کردن شیء، تغییر سبک). تصویر می‌تواند فایلی در پوشهٔ کاری یا تصویری باشد که در چت فرستاده‌ای.
-- `generate_speech`: ساخت پیام صوتی از متن. اگر سرور مدل صدا نداشته باشد، از موتور صدای محلی سیستم استفاده می‌شود: روی لینوکس espeak-ng، espeak یا pico2wave؛ روی ویندوز صداگذاری داخلی PowerShell؛ روی مک فرمان `say`.
-- `browser`: باز کردن صفحه در مرورگر بی‌سر (Chromium) و خواندن متن یا گرفتن اسکرین‌شات. به Node.js، بستهٔ `playwright` و یک مرورگر Chromium، Chrome یا Edge نیاز دارد. اگر Playwright مرورگر خودش را نصب کرده باشد، همان استفاده می‌شود.
-- `generate_video`: ساخت ویدیوی کوتاه از دستور متنی.
-- `create_document`: ساخت فایل Word (`.docx`)، پاورپوینت (`.pptx`) یا PDF از متن Markdown، با پشتیبانی از راست‌به‌چپ فارسی.
-- `read_document`: خواندن متن فایل Word، پاورپوینت یا PDF همراه با شمارهٔ بند، اسلاید و صفحه و اندازهٔ صفحه.
-- `edit_document`: ویرایش فایل‌ها: جایگزینی متن، افزودن متن، ویرایش یا حذف بند، افزودن یا حذف اسلاید، نوشتن متن روی صفحهٔ PDF، چرخش، حذف، ادغام و جدا کردن صفحه‌های PDF.
-- `memory`: ذخیره، ویرایش یا حذف یادداشت‌های پایدار در پروفایل کاربر (`user`) و حافظهٔ ایجنت (`memory`) در جدول `facts`.
-- `lesson`: ذخیره، جستجو، فهرست یا حذف مهارت‌های آموخته از تجربه که در همهٔ گفتگوها به کار می‌آیند.
-- `recall`: جستجوی کلیدواژه در دانسته‌ها و متن گفتگوهای قبلی برای پیدا کردن تصمیم‌ها، مسیرها و ترجیح‌های قدیمی.
+- `run_command`: run a shell command in the workspace with a timeout. Bash on Linux/macOS, PowerShell (or cmd) on Windows.
+- `read_file`: read a file with line numbers.
+- `write_file`: create or overwrite a file.
+- `edit_file`: replace exact text in a file.
+- `list_directory`: list files and folders.
+- `search_files`: search a regular expression in files.
+- `find_files`: find files by glob pattern.
+- `fetch_url`: fetch the text of a web address.
+- `web_search`: search the web for links and snippets.
+- `generate_image`: make an image from a text prompt.
+- `edit_image`: edit an existing image (change background, remove or add objects, restyle).
+- `generate_speech`: make a voice message from text; falls back to a local engine (espeak-ng/espeak/pico2wave on Linux, Windows SAPI on Windows, `say` on macOS).
+- `browser`: open a page in headless Chromium, read text or take a screenshot. Needs Node.js, the `playwright` package and a Chromium, Chrome or Edge browser.
+- `generate_video`: make a short video from a text prompt.
+- `create_document`, `read_document`, `edit_document`: make, read and edit Word (`.docx`), PowerPoint (`.pptx`) and PDF files offline, including right-to-left Persian text.
+- `memory`: save, edit or remove stable notes in the user profile (`user`) and agent memory (`memory`) in the `facts` table.
+- `lesson`: save, search, list or remove learned lessons that apply in every chat.
+- `recall`: keyword search over saved facts and past conversation messages for old decisions, paths and preferences.
 
-ساخت صدا روی هر سه سیستم بدون نصب اضافه کار می‌کند. ابزار مرورگر روی هر سه سیستم کار می‌کند، به شرطی که Node.js و playwright نصب باشند: `npm install -g playwright` و در صورت نیاز `npx playwright install chromium`. روی ویندوز Chrome یا Edge و روی مک Chrome، Chromium یا Edge هم پذیرفته می‌شوند.
+Generated images, audio and videos are shown in the chat. Tools only work inside the workspace and reject paths outside it.
 
-تصویر، صوت و ویدیوی ساخته‌شده در همان چت برای تو نمایش داده می‌شود.
+## Structure
 
-ابزارها فقط داخل پوشهٔ کاری کار می‌کنند و مسیر بیرون آن را رد می‌کنند.
-
-## ساختار
-
-- `app.py`: نقطهٔ ورود برنامه، رویدادهای Socket.IO و منطق گفتگو.
-- `toz_cli.py` و `pyproject.toml`: بستهٔ pip و دستور `toz`.
-- `config.py`: تنظیمات برنامه.
-- `extensions.py`: افزونه‌های Flask مثل دیتابیس.
-- `models/`: مدل‌های دیتابیس.
-- `services/`: سرویس‌های ایجنت، مدل زبانی، ابزارها، فرمان‌ها، دانسته‌ها (`facts.py`) و ترجمه.
-- `blueprints/`: بلوپرینت‌های Flask برای مسیرها.
-- `scripts/`: اسکریپت‌های نصب، اجرا و لانچر.
-- `templates/` و `static/`: صفحهٔ گفتگو، CSS و جاوااسکریپت.
+- `app.py`: app entry point, Socket.IO events and chat logic.
+- `toz_cli.py` and `pyproject.toml`: pip package and the `toz` command.
+- `config.py`: app settings.
+- `extensions.py`: Flask extensions such as the database.
+- `models/`: database models.
+- `services/`: agent, model client, tools, commands, facts storage (`facts.py`), memory, learning and translations.
+- `blueprints/`: Flask blueprints for routes.
+- `scripts/`: install, run and launcher scripts.
+- `templates/` and `static/`: chat page, CSS and JavaScript.
