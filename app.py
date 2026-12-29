@@ -771,7 +771,7 @@ def summarize_history(settings, text, lang, usage):
         {
             "role": "system",
             "content": (
-                "You summarize chat history for a coding agent. "
+                "You summarize chat history for an agent. "
                 "Reply with the summary only, no preamble."
             ),
         },
