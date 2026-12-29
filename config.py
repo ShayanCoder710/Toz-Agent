@@ -3,9 +3,22 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 
+
+def data_dir():
+    override = os.environ.get("TOZ_DATA_DIR") or os.environ.get("TOZ_HOME")
+    if override:
+        return Path(override).expanduser().resolve()
+    if (BASE_DIR / ".git").exists() or (BASE_DIR.parent / "pyproject.toml").is_file():
+        return BASE_DIR
+    return Path.home() / ".toz"
+
+
+DATA_DIR = data_dir()
+(DATA_DIR / "instance").mkdir(parents=True, exist_ok=True)
+
 SECRET_KEY = os.environ.get("TOZ_SECRET_KEY", "toz-local-dev-secret")
 SQLALCHEMY_DATABASE_URI = os.environ.get(
-    "TOZ_DATABASE_URL", f"sqlite:///{BASE_DIR / 'instance' / 'toz.db'}"
+    "TOZ_DATABASE_URL", f"sqlite:///{DATA_DIR / 'instance' / 'toz.db'}"
 )
 SQLALCHEMY_TRACK_MODIFICATIONS = False
 SESSION_COOKIE_HTTPONLY = True
@@ -17,7 +30,7 @@ PORT = 7171
 DEFAULT_BASE_URL = os.environ.get("TOZ_BASE_URL", "")
 DEFAULT_API_KEY = os.environ.get("TOZ_API_KEY", "")
 DEFAULT_MODEL = os.environ.get("TOZ_MODEL", "")
-DEFAULT_WORKSPACE = os.environ.get("TOZ_WORKSPACE", str(BASE_DIR))
+DEFAULT_WORKSPACE = os.environ.get("TOZ_WORKSPACE", str(DATA_DIR))
 
 TOOL_TIMEOUT = 120
 MAX_TOOL_ROUNDS = 300
@@ -33,7 +46,7 @@ SUMMARY_MAX_CHARS = 4000
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 AUTO_FORMAT = os.environ.get("TOZ_FORMATTER", "auto").strip().lower()
 
-MEMORY_DIR = str(BASE_DIR / "instance" / "memories")
+MEMORY_DIR = str(DATA_DIR / "instance" / "memories")
 MEMORY_MAX_CHARS = 2200
 USER_MAX_CHARS = 1375
 LESSON_MAX_CHARS = 6000
@@ -44,7 +57,7 @@ RECALL_LIMIT = 5
 LEARN_ENABLED = os.environ.get("TOZ_LEARN", "1").strip().lower() not in ("0", "false", "no", "off")
 LEARN_EVERY = 3
 REFLECTION_MAX_TOKENS = 400
-UPLOAD_DIR = str(BASE_DIR / "instance" / "uploads")
+UPLOAD_DIR = str(DATA_DIR / "instance" / "uploads")
 MAX_CHAT_IMAGES = 4
 
 APPROVAL_TIMEOUT = 180

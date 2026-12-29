@@ -39,8 +39,8 @@ from services.i18n import TRANSLATIONS, get_lang, t, translate
 from services.llm import ModelClient, ModelError, normalize_base_url
 from services.tools import TOOL_SPECS, ToolError
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-os.makedirs(os.path.join(BASE_DIR, "instance"), exist_ok=True)
+DATA_DIR = str(config.DATA_DIR)
+os.makedirs(os.path.join(DATA_DIR, "instance"), exist_ok=True)
 
 app = Flask(__name__)
 app.config.from_object(config)
@@ -168,7 +168,7 @@ def save_generated_media(conversation_id, path, kind="image"):
 def conversation_workspace(conv):
     path = (conv.workspace or "").strip() or config.DEFAULT_WORKSPACE
     path = os.path.abspath(os.path.expanduser(path))
-    return path if os.path.isdir(path) else BASE_DIR
+    return path if os.path.isdir(path) else DATA_DIR
 
 
 def iso(value):
@@ -194,7 +194,7 @@ def load_settings(user_id):
     workspace = (row.workspace if row else "") or config.DEFAULT_WORKSPACE
     workspace = os.path.abspath(os.path.expanduser(workspace))
     if not os.path.isdir(workspace):
-        workspace = BASE_DIR
+        workspace = DATA_DIR
     effort = ((getattr(row, "effort", "") if row else "") or config.DEFAULT_EFFORT).strip().lower()
     if effort not in config.EFFORT_LEVELS:
         effort = config.DEFAULT_EFFORT
@@ -339,7 +339,7 @@ def update_settings():
         return jsonify({"error": t("effort_invalid")}), 400
     if base_url and not base_url.startswith(("http://", "https://")):
         return jsonify({"error": t("url_invalid")}), 400
-    workspace = os.path.abspath(os.path.expanduser(raw_workspace)) if raw_workspace else BASE_DIR
+    workspace = os.path.abspath(os.path.expanduser(raw_workspace)) if raw_workspace else DATA_DIR
     if not os.path.isdir(workspace):
         return jsonify({"error": t("workspace_invalid")}), 400
     saved = save_settings(
@@ -489,7 +489,7 @@ def browse_folders():
     raw = (request.args.get("path") or "").strip()
     target = os.path.abspath(os.path.expanduser(raw)) if raw else home
     if not os.path.isdir(target):
-        target = home if os.path.isdir(home) else BASE_DIR
+        target = home if os.path.isdir(home) else DATA_DIR
     dirs = []
     try:
         entries = sorted(

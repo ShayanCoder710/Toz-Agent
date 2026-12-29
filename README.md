@@ -1,5 +1,7 @@
 # توز
 
+[English](README.en.md) | فارسی
+
 توز یک ایجنت هوش مصنوعی محلی است که روی لپ‌تاپ لینوکسی، ویندوزی یا مک تو اجرا می‌شود. ظاهر آن همان وب‌اپ گفتگوی تیره و مینیمال است، اما پشت آن یک ایجنت کامل با ابزار، فرمان و اتصال به هر سرور سازگار با OpenAI کار می‌کند.
 
 ## امکانات
@@ -44,6 +46,32 @@ irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/inst
 
 اگر توز را قبلاً نصب کرده باشی و دستور نصب را دوباره بزنی، فقط توز به‌روز می‌شود و نصب از نو انجام نمی‌شود.
 
+## نصب با pip
+
+به Python 3.10 یا تازه‌تر و pip نیاز داری. بهتر است در محیط مجازی نصب کنی:
+
+```bash
+python3 -m venv toz-env
+source toz-env/bin/activate
+pip install "git+https://github.com/ShayanCoder710/Toz-Agent.git"
+toz
+```
+
+روی ویندوز (در PowerShell):
+
+```powershell
+py -m venv toz-env
+.\toz-env\Scripts\Activate.ps1
+pip install "git+https://github.com/ShayanCoder710/Toz-Agent.git"
+toz
+```
+
+یا مخزن را clone کن و داخل آن `pip install .` را اجرا کن.
+
+با این روش دستور `toz` نصب می‌شود با زیرفرمان‌های `toz` (اجرا)، `toz help`، `toz update` (به‌روزرسانی با pip از مخزن گیت‌هاب)، `toz doctor` و `toz uninstall` (نمایش دستور حذف با pip).
+
+در نصب با pip، گفتگوها، تنظیمات، فایل‌های فرستاده‌شده و حافظه در `~/.toz` (در ویندوز `%USERPROFILE%\.toz`) می‌مانند، نه در مخزن. با متغیر `TOZ_DATA_DIR` می‌توانی پوشهٔ دیگری بدهی. ابزار مرورگر به Node.js و موتور صدای محلی به `ffmpeg`/`espeak-ng` نیاز دارد.
+
 ## به‌روزرسانی
 
 پس از نصب، در لینوکس یا macOS (در ویندوز `toz` در cmd) کافی است بزنی:
@@ -76,7 +104,7 @@ irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/upda
 
 ## دستورها
 
-پس از نصب، این دستورها در دسترس‌اند (در ویندوز در cmd):
+پس از نصب با دستور یک‌خطی، این دستورها در دسترس‌اند (در ویندوز در cmd):
 
 - `toz` — اجرای توز و باز کردن مرورگر
 - `toz help` — نمایش همین فهرست
@@ -96,7 +124,7 @@ toz doctor
 
 ## حذف
 
-پس از نصب، در لینوکس یا macOS بزن `toz uninstall` و در ویندوز `toz uninstall` را در cmd اجرا کن. این دستور همه چیز، از جمله گفتگوها و تنظیمات، را حذف می‌کند.
+پس از نصب، در لینوکس یا macOS بزن `toz uninstall` و در ویندوز `toz uninstall` را در cmd اجرا کن. این دستور همه چیز، از جمله گفتگوها و تنظیمات، را حذف می‌کند. اگر با pip نصب کرده‌ای، `pip uninstall toz-agent` را بزن و برای پاک کردن گفتگوها و حافظه پوشهٔ `~/.toz` را هم پاک کن.
 
 یا اسکریپت حذف را مستقیم اجرا کن.
 
@@ -154,6 +182,7 @@ python -m venv .venv
 - `TOZ_WORKSPACE`
 - `TOZ_SECRET_KEY`
 - `TOZ_LEARN` (با `0` یادگیری خودکار خاموش می‌شود)
+- `TOZ_DATA_DIR` (پوشهٔ گفتگوها، فایل‌ها و حافظه)
 
 ## ابزارها
 
@@ -185,6 +214,7 @@ python -m venv .venv
 ## ساختار
 
 - `app.py`: نقطهٔ ورود برنامه، رویدادهای Socket.IO و منطق گفتگو.
+- `toz_cli.py` و `pyproject.toml`: بستهٔ pip و دستور `toz`.
 - `config.py`: تنظیمات برنامه.
 - `extensions.py`: افزونه‌های Flask مثل دیتابیس.
 - `models/`: مدل‌های دیتابیس.

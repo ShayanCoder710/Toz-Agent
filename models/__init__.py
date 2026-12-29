@@ -32,7 +32,7 @@ def parse_attachments(raw):
 def conversation_workspace(conv):
     path = (conv.workspace or "").strip() or config.DEFAULT_WORKSPACE
     path = os.path.abspath(os.path.expanduser(path))
-    return path if os.path.isdir(path) else config.BASE_DIR
+    return path if os.path.isdir(path) else str(config.DATA_DIR)
 
 
 class User(db.Model):

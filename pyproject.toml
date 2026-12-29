@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "toz-agent"
+version = "1.0.0"
+description = "Toz, a local AI agent with a Persian and English web UI"
+readme = "README.en.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = [
+    "flask",
+    "flask-socketio",
+    "flask-sqlalchemy",
+    "python-docx",
+    "python-pptx",
+    "pypdf",
+    "reportlab",
+    "arabic-reshaper",
+    "python-bidi",
+]
+
+[project.scripts]
+toz = "toz_agent.toz_cli:main"
+
+[tool.setuptools]
+packages = ["toz_agent", "toz_agent.models", "toz_agent.services", "toz_agent.blueprints"]
+
+[tool.setuptools.package-dir]
+"toz_agent" = "."
+"toz_agent.models" = "models"
+"toz_agent.services" = "services"
+"toz_agent.blueprints" = "blueprints"
+
+[tool.setuptools.package-data]
+toz_agent = [
+    "templates/*.html",
+    "static/css/*",
+    "static/js/*",
+    "static/fonts/*",
+    "static/images/*",
+    "static/bootstrap-icons/bootstrap-icons.min.css",
+    "static/bootstrap-icons/fonts/*",
+    "SKILL.md",
+    "browser_runner.js",
+    "scripts/doctor.py",
+]
