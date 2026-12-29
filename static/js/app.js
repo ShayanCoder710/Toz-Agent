@@ -506,6 +506,15 @@ function createMessageNode(message, { streaming = false } = {}) {
     time.textContent = clockTime(message.created_at);
     head.append(time);
 
+    if (!isUser && !streaming && Number(message.duration_ms) > 0) {
+        const duration = document.createElement("span");
+        duration.className = "msg-duration";
+        duration.textContent = tr("reply_duration", {
+            seconds: fa((Number(message.duration_ms) / 1000).toFixed(1)),
+        });
+        head.append(duration);
+    }
+
     if (!isUser && !streaming) {
         const copyBtn = document.createElement("button");
         copyBtn.type = "button";

@@ -142,6 +142,7 @@ class Message(db.Model):
     content = db.Column(db.Text, nullable=False, default="")
     prompt_tokens = db.Column(db.Integer, nullable=False, default=0)
     completion_tokens = db.Column(db.Integer, nullable=False, default=0)
+    duration_ms = db.Column(db.Integer, nullable=False, default=0)
     attachments = db.Column(db.Text, nullable=False, default="[]")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
     conversation = db.relationship("Conversation", back_populates="messages")
@@ -157,6 +158,7 @@ class Message(db.Model):
             "content": self.content,
             "prompt_tokens": self.prompt_tokens or 0,
             "completion_tokens": self.completion_tokens or 0,
+            "duration_ms": self.duration_ms or 0,
             "attachments": [
                 {**item, "url": "/api/" + item["file"]} for item in self.attachment_list()
             ],

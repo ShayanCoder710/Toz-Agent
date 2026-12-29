@@ -18,6 +18,25 @@ if ! .venv/bin/python -m pip install -r requirements.txt; then
     .venv/bin/python -m pip install --index-url https://pypi.org/simple -r requirements.txt
 fi
 
-chmod +x launcher.py
+chmod +x launcher.py scripts/*.sh
+mkdir -p "$HOME/.local/bin"
+sed "s|__DIR__|$DIR|g" "$DIR/scripts/toz.sh" > "$HOME/.local/bin/toz"
+chmod +x "$HOME/.local/bin/toz"
+
+add_path_block() {
+    local rc="$1"
+    touch "$rc"
+    if ! grep -q "# >>> Toz >>>" "$rc"; then
+        {
+            echo ""
+            echo "# >>> Toz >>>"
+            echo 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac'
+            echo "# <<< Toz <<<"
+        } >> "$rc"
+    fi
+}
+add_path_block "$HOME/.bashrc"
+add_path_block "$HOME/.zshrc"
+add_path_block "$HOME/.bash_profile"
 
 echo "Toz is updated. Restart the app to use the new version."

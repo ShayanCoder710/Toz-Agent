@@ -16,6 +16,9 @@ fi
 
 if [ -d "$DIR/.git" ]; then
     git -C "$DIR" pull --ff-only || echo "Warning: could not update the repository. Continuing with the current files."
+    if [ -x "$DIR/.venv/bin/python" ] && [ -f "$DIR/scripts/update.sh" ]; then
+        exec bash "$DIR/scripts/update.sh"
+    fi
 elif [ -e "$DIR" ]; then
     echo "$DIR already exists and is not a git repository. Move it away and run again."
     exit 1
@@ -39,12 +42,12 @@ if ! .venv/bin/python -m pip install -r requirements.txt; then
 fi
 
 chmod +x launcher.py scripts/*.sh
-mkdir -p "$HOME/.local/bin"
-cat > "$HOME/.local/bin/toz" <<EOF
-#!/usr/bin/env bash
-cd "$DIR" && exec ./.venv/bin/python launcher.py
-EOF
-chmod +x "$HOME/.local/bin/toz"
+write_toz_bin() {
+    mkdir -p "$HOME/.local/bin"
+    sed "s|__DIR__|$DIR|g" "$DIR/scripts/toz.sh" > "$HOME/.local/bin/toz"
+    chmod +x "$HOME/.local/bin/toz"
+}
+write_toz_bin
 
 add_path_block() {
     local rc="$1"

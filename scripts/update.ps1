@@ -22,4 +22,16 @@ if ($LASTEXITCODE -ne 0) {
     & $python -m pip install --index-url https://pypi.org/simple -r requirements.txt
 }
 
+$bin = Join-Path $env:USERPROFILE "bin"
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
+$cmdPath = Join-Path $bin "toz.cmd"
+$template = Get-Content (Join-Path $dir "scripts\toz.cmd") -Raw -Encoding UTF8
+($template -replace "__DIR__", $dir) | Set-Content -Encoding ASCII $cmdPath
+
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+if ($userPath -notlike "*$bin*") {
+    $newPath = if ($userPath) { "$userPath;$bin" } else { $bin }
+    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+}
+
 Write-Host "Toz is updated. Restart the app to use the new version."

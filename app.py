@@ -913,7 +913,9 @@ def emit_stream(room, conversation_id, event):
         socketio.emit("tool_end", payload, to=room)
 
 
-def store_reply(conversation_id, role, content, prompt_tokens=0, completion_tokens=0, attachments=None):
+def store_reply(
+    conversation_id, role, content, prompt_tokens=0, completion_tokens=0, attachments=None, duration_ms=0
+):
     with app.app_context():
         message = Message(
             conversation_id=conversation_id,
@@ -921,6 +923,7 @@ def store_reply(conversation_id, role, content, prompt_tokens=0, completion_toke
             content=content,
             prompt_tokens=max(0, int(prompt_tokens or 0)),
             completion_tokens=max(0, int(completion_tokens or 0)),
+            duration_ms=max(0, int(duration_ms or 0)),
             attachments=json.dumps(attachments or [], ensure_ascii=False),
         )
         db.session.add(message)
@@ -1070,6 +1073,7 @@ def finish_turn(conversation_id, lang):
 
 def stream_reply(conversation_id, history, lang, user_id):
     room = f"conv-{conversation_id}"
+    started_at = time.monotonic()
     fallback_history = history
     with CANCEL_LOCK:
         cancel_event = CANCEL_EVENTS.setdefault(conversation_id, threading.Event())
@@ -1195,6 +1199,7 @@ def stream_reply(conversation_id, history, lang, user_id):
         full = translate(lang, "model_error")
         emit_event({"type": "text", "delta": full})
 
+    duration_ms = int((time.monotonic() - started_at) * 1000)
     payload = store_reply(
         conversation_id,
         "assistant",
@@ -1202,6 +1207,7 @@ def stream_reply(conversation_id, history, lang, user_id):
         usage["prompt_tokens"],
         usage["completion_tokens"],
         attachments=generated_media,
+        duration_ms=duration_ms,
     )
     socketio.emit(
         "stream_end",
@@ -1593,6 +1599,10 @@ def ensure_schema():
         if "completion_tokens" not in message_columns:
             connection.execute(
                 text("ALTER TABLE messages ADD COLUMN completion_tokens INTEGER NOT NULL DEFAULT 0")
+            )
+        if "duration_ms" not in message_columns:
+            connection.execute(
+                text("ALTER TABLE messages ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0")
             )
 
 

@@ -20,6 +20,12 @@ if (-not $python) {
 
 if (Test-Path (Join-Path $dir ".git")) {
     try { git -C "$dir" pull --ff-only } catch { Write-Host "Warning: could not update the repository. Continuing with the current files." }
+    $installedPython = Join-Path $dir ".venv\Scripts\python.exe"
+    $updateScript = Join-Path $dir "scripts\update.ps1"
+    if ((Test-Path $installedPython) -and (Test-Path $updateScript)) {
+        & $updateScript
+        exit $LASTEXITCODE
+    }
 } elseif (Test-Path $dir) {
     throw "$dir already exists and is not a git repository. Move it away and run again."
 } else {
@@ -41,8 +47,8 @@ if ($LASTEXITCODE -ne 0) {
 $bin = Join-Path $env:USERPROFILE "bin"
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
 $cmdPath = Join-Path $bin "toz.cmd"
-$lines = "@echo off", "cd /d `"$dir`"", "`"$dir\.venv\Scripts\pythonw.exe`" launcher.py"
-$lines -join "`r`n" | Set-Content -Encoding ASCII $cmdPath
+$template = Get-Content (Join-Path $dir "scripts\toz.cmd") -Raw -Encoding UTF8
+($template -replace "__DIR__", $dir) | Set-Content -Encoding ASCII $cmdPath
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($userPath -notlike "*$bin*") {
