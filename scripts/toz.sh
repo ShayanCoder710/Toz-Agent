@@ -17,6 +17,13 @@ case "${1:-}" in
         echo "Toz is not installed."
         exit 0
         ;;
+    doctor)
+        if [ -x "$DIR/.venv/bin/python" ] && [ -f "$DIR/scripts/doctor.py" ]; then
+            exec "$DIR/.venv/bin/python" "$DIR/scripts/doctor.py"
+        fi
+        echo "Toz is not installed."
+        exit 1
+        ;;
 esac
 
 cd "$DIR" && exec ./.venv/bin/python launcher.py

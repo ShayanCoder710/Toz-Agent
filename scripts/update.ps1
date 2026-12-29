@@ -28,10 +28,32 @@ $cmdPath = Join-Path $bin "toz.cmd"
 $template = Get-Content (Join-Path $dir "scripts\toz.cmd") -Raw -Encoding UTF8
 ($template -replace "__DIR__", $dir) | Set-Content -Encoding ASCII $cmdPath
 
-$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-if ($userPath -notlike "*$bin*") {
-    $newPath = if ($userPath) { "$userPath;$bin" } else { $bin }
-    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+$envReg = "HKCU:\Environment"
+$current = (Get-ItemProperty -Path $envReg -Name Path -ErrorAction SilentlyContinue).Path
+$entries = @()
+if ($current) { $entries = @($current.Split(";") | Where-Object { $_.Trim() -ne "" }) }
+$normBin = $bin.TrimEnd("\")
+if (-not ($entries | Where-Object { $_.Trim().TrimEnd("\") -ieq $normBin })) {
+    $kind = "String"
+    try {
+        if ((Get-Item -Path $envReg).GetValueKind("Path") -eq "ExpandString") { $kind = "ExpandString" }
+    } catch {}
+    Set-ItemProperty -Path $envReg -Name Path -Value ((@($entries) + $bin) -join ";") -Type $kind
+}
+if (-not (($env:Path -split ";") | Where-Object { $_.Trim().TrimEnd("\") -ieq $normBin })) {
+    $env:Path = "$($env:Path);$bin"
+}
+try {
+    $sig = '[DllImport("user32.dll", SetLastError = true)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);'
+    Add-Type -MemberDefinition $sig -Name NativeMethods -Namespace Toz -ErrorAction SilentlyContinue
+    $result = [UIntPtr]::Zero
+    [Toz.NativeMethods]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, "Environment", 2, 5000, [ref]$result) | Out-Null
+} catch {}
+$savedPath = (Get-ItemProperty -Path $envReg -Name Path -ErrorAction SilentlyContinue).Path
+if ($savedPath -and (($savedPath -split ";") | Where-Object { $_.Trim().TrimEnd("\") -ieq $normBin })) {
+    Write-Host "Added $bin to your user PATH."
+} else {
+    Write-Host "Warning: could not add $bin to your user PATH. Add it by hand."
 }
 
 Write-Host "Toz is updated. Restart the app to use the new version."

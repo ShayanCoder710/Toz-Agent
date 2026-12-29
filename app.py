@@ -791,43 +791,87 @@ def summarize_history(settings, text, lang, usage):
     return summary
 
 
+def compact_conversation(conversation_id, settings, lang, usage=None):
+    conv = db.session.get(Conversation, conversation_id)
+    if conv is None:
+        return 0
+    dialogue = clean_dialogue(conv.messages)
+    summary = (conv.summary or "").strip()
+    upto = conv.summary_upto_id or 0
+    active = [m for m in dialogue if m.id > upto]
+    if len(active) <= config.KEEP_RECENT_MESSAGES:
+        return 0
+    recent = active[-config.KEEP_RECENT_MESSAGES :]
+    cutoff = recent[0].id
+    old = [m for m in active if m.id < cutoff]
+    if not old:
+        return 0
+    lines = []
+    if summary:
+        lines.append("Earlier summary:\n" + summary)
+    for message in old:
+        who = "User" if message.role == "user" else "Assistant"
+        body = (message.content or "").strip()
+        if len(body) > 1500:
+            body = body[:1500] + " ..."
+        lines.append(f"{who}: {body}")
+    try:
+        new_summary = summarize_history(
+            settings, "\n\n".join(lines), lang, usage or {}
+        )
+        conv.summary = new_summary[: config.SUMMARY_MAX_CHARS]
+        conv.summary_upto_id = old[-1].id
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        return 0
+    return len(old)
+
+
+def notify_compaction(conversation_id, lang, count):
+    with app.app_context():
+        message = store_reply(
+            conversation_id,
+            "command",
+            translate(lang, "history_compacted", count=count),
+        )
+        conv = db.session.get(Conversation, conversation_id)
+        payload = conv.to_dict(with_count=True) if conv is not None else None
+    if payload is not None:
+        socketio.emit(
+            "message_created",
+            {
+                "conversation": payload,
+                "message": message,
+                "is_new_conversation": False,
+            },
+            to=f"conv-{conversation_id}",
+        )
+
+
 def prepare_history(conversation_id, settings, lang, usage):
+    compacted = 0
     with app.app_context():
         conv = db.session.get(Conversation, conversation_id)
         if conv is None:
             return [], ""
         dialogue = clean_dialogue(conv.messages)
-        summary = (conv.summary or "").strip()
         upto = conv.summary_upto_id or 0
         active = [m for m in dialogue if m.id > upto]
-        if len(active) > config.COMPACT_AFTER_MESSAGES:
-            recent = active[-config.KEEP_RECENT_MESSAGES :]
-            cutoff = recent[0].id if recent else None
-            old = [m for m in active if cutoff is None or m.id < cutoff]
-            if old:
-                lines = []
-                if summary:
-                    lines.append("Earlier summary:\n" + summary)
-                for message in old:
-                    who = "User" if message.role == "user" else "Assistant"
-                    body = (message.content or "").strip()
-                    if len(body) > 1500:
-                        body = body[:1500] + " ..."
-                    lines.append(f"{who}: {body}")
-                try:
-                    new_summary = summarize_history(
-                        settings, "\n\n".join(lines), lang, usage
-                    )
-                    summary = new_summary[: config.SUMMARY_MAX_CHARS]
-                    conv.summary = summary
-                    conv.summary_upto_id = old[-1].id
-                    db.session.commit()
-                    upto = conv.summary_upto_id
-                except Exception:
-                    db.session.rollback()
+        active_chars = sum(len(m.content or "") for m in active)
+        if (
+            len(active) > config.COMPACT_AFTER_MESSAGES
+            or active_chars > config.COMPACT_AFTER_CHARS
+        ):
+            compacted = compact_conversation(conversation_id, settings, lang, usage)
+        conv = db.session.get(Conversation, conversation_id)
+        summary = (conv.summary or "").strip()
+        upto = conv.summary_upto_id or 0
         history = build_history_from_dialogue(
-            [message for message in active if message.id > upto]
+            [message for message in dialogue if message.id > upto]
         )
+    if compacted:
+        notify_compaction(conversation_id, lang, compacted)
     return history, summary
 
 
@@ -1268,6 +1312,19 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         db.session.commit()
         return deleted
 
+    def compact():
+        return compact_conversation(
+            conversation_id, settings_box["value"], lang_box["value"]
+        )
+
+    def conversation_tokens():
+        rows = Message.query.filter_by(conversation_id=conversation_id).all()
+        return sum((row.prompt_tokens or 0) + (row.completion_tokens or 0) for row in rows)
+
+    def is_compacted():
+        conv = db.session.get(Conversation, conversation_id)
+        return bool(conv is not None and (conv.summary or "").strip())
+
     def export():
         conv = db.session.get(Conversation, conversation_id)
         if conv is None:
@@ -1296,6 +1353,9 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         "set_workspace": set_workspace,
         "message_count": message_count,
         "clear_messages": clear_messages,
+        "compact": compact,
+        "conversation_tokens": conversation_tokens,
+        "is_compacted": is_compacted,
         "stats": lambda: user_stats(user.id),
         "set_lang": set_lang,
         "current_lang": lambda: lang_box["value"],

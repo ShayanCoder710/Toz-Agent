@@ -135,6 +135,7 @@ const COMMANDS = [
     { name: "/tools", key: "cmd_tools" },
     { name: "/workspace", key: "cmd_workspace" },
     { name: "/clear", key: "cmd_clear" },
+    { name: "/compact", key: "cmd_compact" },
     { name: "/stats", key: "cmd_stats" },
     { name: "/lang", key: "cmd_lang" },
     { name: "/export", key: "cmd_export" },
@@ -513,6 +514,22 @@ function createMessageNode(message, { streaming = false } = {}) {
             seconds: fa((Number(message.duration_ms) / 1000).toFixed(1)),
         });
         head.append(duration);
+    }
+
+    if (!isUser && !streaming) {
+        const promptTokens = Number(message.prompt_tokens || 0);
+        const completionTokens = Number(message.completion_tokens || 0);
+        const totalTokens = promptTokens + completionTokens;
+        if (totalTokens > 0) {
+            const tokens = document.createElement("span");
+            tokens.className = "msg-tokens";
+            tokens.textContent = tr("reply_tokens", { count: fa(totalTokens) });
+            tokens.title = tr("reply_tokens_detail", {
+                prompt: fa(promptTokens),
+                completion: fa(completionTokens),
+            });
+            head.append(tokens);
+        }
     }
 
     if (!isUser && !streaming) {

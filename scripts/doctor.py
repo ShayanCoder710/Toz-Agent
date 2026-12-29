@@ -1,0 +1,193 @@
+import importlib
+import os
+import shutil
+import subprocess
+import sys
+
+
+def run(cmd, env=None):
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=30, env=env
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if proc.returncode != 0:
+        return None
+    return (proc.stdout or proc.stderr or "").strip()
+
+
+def line(label, status, detail=""):
+    text = f"{label:<16} {status}"
+    if detail:
+        text += f" ({detail})"
+    print(text)
+
+
+def ok(label, detail=""):
+    line(label, "ok", detail)
+
+
+def missing(label, detail=""):
+    line(label, "missing", detail)
+
+
+def check_python():
+    version = ".".join(str(part) for part in sys.version_info[:3])
+    ok("Python", version)
+    modules = [
+        "flask",
+        "flask_socketio",
+        "flask_sqlalchemy",
+        "docx",
+        "pptx",
+        "pypdf",
+        "reportlab",
+        "arabic_reshaper",
+        "bidi",
+    ]
+    absent = []
+    for name in modules:
+        try:
+            importlib.import_module(name)
+        except Exception:
+            absent.append(name)
+    if absent:
+        missing("Python packages", "missing: " + ", ".join(absent) + "; run: toz update")
+    else:
+        ok("Python packages")
+
+
+def check_git():
+    if shutil.which("git"):
+        ok("git")
+    else:
+        missing("git", "toz update needs git")
+
+
+def check_shell():
+    if os.name == "nt":
+        shell = shutil.which("pwsh") or shutil.which("powershell")
+        if shell:
+            ok("Shell", os.path.basename(shell))
+        else:
+            ok("Shell", "cmd")
+        return
+    if shutil.which("bash"):
+        ok("Shell", "bash")
+    else:
+        missing("Shell", "bash is needed for run_command")
+
+
+def node_env():
+    env = dict(os.environ)
+    npm = shutil.which("npm")
+    if npm:
+        root = run([npm, "root", "-g"])
+        if root:
+            old = env.get("NODE_PATH", "")
+            env["NODE_PATH"] = os.pathsep.join(item for item in (root, old) if item)
+    return env
+
+
+def check_node():
+    node = shutil.which("node")
+    if not node:
+        missing("Node.js", "the browser tool needs node")
+        missing("Playwright", "install Node.js first")
+        missing("Browser", "install Chrome or Chromium first")
+        return
+    env = node_env()
+    ok("Node.js", run([node, "--version"], env) or "")
+    probe = run(
+        [
+            node,
+            "-e",
+            "const p = require('playwright');"
+            "const fs = require('fs');"
+            "const exe = p.chromium.executablePath();"
+            "console.log(fs.existsSync(exe) ? exe : '');",
+        ],
+        env,
+    )
+    if probe is None:
+        missing("Playwright", "run: npm install -g playwright")
+    else:
+        ok("Playwright")
+    browser = probe or system_browser()
+    if probe:
+        ok("Browser", "Playwright Chromium")
+    elif browser:
+        ok("Browser", browser)
+    else:
+        missing("Browser", "install Chrome or run: npx playwright install chromium")
+
+
+def system_browser():
+    candidates = []
+    if os.name == "nt":
+        for base in (os.environ.get("PROGRAMFILES"), os.environ.get("PROGRAMFILES(X86)"), os.environ.get("LOCALAPPDATA")):
+            if not base:
+                continue
+            candidates.append(os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"))
+            candidates.append(os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe"))
+    elif sys.platform == "darwin":
+        candidates.extend(
+            [
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+                "/Applications/Chromium.app/Contents/MacOS/Chromium",
+                "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+            ]
+        )
+    else:
+        candidates.extend(
+            [
+                "/usr/bin/chromium",
+                "/usr/bin/chromium-browser",
+                "/usr/bin/google-chrome",
+                "/usr/bin/google-chrome-stable",
+            ]
+        )
+        for name in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"):
+            found = shutil.which(name)
+            if found:
+                candidates.append(found)
+    for item in candidates:
+        if item and os.path.isfile(item):
+            return item
+    return ""
+
+
+def check_speech():
+    engines = []
+    if os.name == "nt":
+        powershell = shutil.which("powershell") or shutil.which("pwsh")
+        if powershell:
+            engines.append(os.path.basename(powershell))
+    else:
+        for name in ("espeak-ng", "espeak", "pico2wave", "say"):
+            found = shutil.which(name)
+            if found:
+                engines.append(name)
+    if engines:
+        ok("Speech engine", engines[0])
+    else:
+        missing("Speech engine", "only a speech model on the server can make audio")
+    if shutil.which("ffmpeg"):
+        ok("ffmpeg", "converts speech to mp3")
+    else:
+        line("ffmpeg", "optional", "speech stays as wav")
+
+
+def main():
+    print("Toz doctor")
+    print("")
+    check_python()
+    check_git()
+    check_shell()
+    check_node()
+    check_speech()
+
+
+if __name__ == "__main__":
+    main()

@@ -44,10 +44,12 @@ if (Test-Path $dir) {
 if (Test-Path $bin) {
     if (-not (Get-ChildItem -Force $bin)) {
         Remove-Item -Force $bin
-        $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+        $envReg = "HKCU:\Environment"
+        $userPath = (Get-ItemProperty -Path $envReg -Name Path -ErrorAction SilentlyContinue).Path
         if ($userPath) {
-            $parts = $userPath.Split(";") | Where-Object { $_ -and ($_ -ne $bin) }
-            [Environment]::SetEnvironmentVariable("Path", ($parts -join ";"), "User")
+            $normBin = $bin.TrimEnd("\")
+            $parts = $userPath.Split(";") | Where-Object { $_.Trim() -ne "" -and $_.Trim().TrimEnd("\") -ine $normBin }
+            Set-ItemProperty -Path $envReg -Name Path -Value ($parts -join ";")
         }
     }
 }

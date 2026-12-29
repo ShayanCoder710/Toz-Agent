@@ -9,6 +9,7 @@ COMMAND_INFO = [
     ("tools", "cmd_tools"),
     ("workspace", "cmd_workspace"),
     ("clear", "cmd_clear"),
+    ("compact", "cmd_compact"),
     ("stats", "cmd_stats"),
     ("lang", "cmd_lang"),
     ("export", "cmd_export"),
@@ -72,6 +73,11 @@ def cmd_status(arg, ctx):
         ctx["t"]("cmd_status_api_key", value=ctx["t"]("cmd_status_set") if settings["api_key"] else ctx["t"]("cmd_status_unset")),
         ctx["t"]("cmd_status_workspace", value=settings["workspace"]),
         ctx["t"]("cmd_status_messages", count=ctx["message_count"]()),
+        ctx["t"]("cmd_status_tokens_history", count=ctx["conversation_tokens"]()),
+        ctx["t"](
+            "cmd_status_compacted",
+            value=ctx["t"]("cmd_status_yes") if ctx["is_compacted"]() else ctx["t"]("cmd_status_no"),
+        ),
         ctx["t"]("cmd_status_tools", count=len(TOOL_SPECS)),
     ]
     return "\n".join(lines)
@@ -96,6 +102,13 @@ def cmd_workspace(arg, ctx):
 def cmd_clear(arg, ctx):
     removed = ctx["clear_messages"]()
     return ctx["t"]("cmd_clear_done", count=removed)
+
+
+def cmd_compact(arg, ctx):
+    count = ctx["compact"]()
+    if not count:
+        return ctx["t"]("cmd_compact_nothing")
+    return ctx["t"]("cmd_compact_done", count=count)
 
 
 def cmd_stats(arg, ctx):
@@ -133,6 +146,7 @@ HANDLERS = {
     "tools": cmd_tools,
     "workspace": cmd_workspace,
     "clear": cmd_clear,
+    "compact": cmd_compact,
     "stats": cmd_stats,
     "lang": cmd_lang,
     "export": cmd_export,

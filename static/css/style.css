@@ -540,6 +540,12 @@ html[dir="ltr"] .empty-greeting {
     color: var(--faint);
 }
 
+.msg-tokens {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--faint);
+}
+
 .msg-mark {
     width: 22px;
     height: 22px;
