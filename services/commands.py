@@ -10,6 +10,7 @@ COMMAND_INFO = [
     ("workspace", "cmd_workspace"),
     ("clear", "cmd_clear"),
     ("compact", "cmd_compact"),
+    ("memory", "cmd_memory"),
     ("stats", "cmd_stats"),
     ("lang", "cmd_lang"),
     ("export", "cmd_export"),
@@ -111,15 +112,58 @@ def cmd_compact(arg, ctx):
     return ctx["t"]("cmd_compact_done", count=count)
 
 
+def cmd_memory(arg, ctx):
+    parts = (arg or "").split()
+    action = parts[0].lower() if parts else ""
+    t = ctx["t"]
+    if action in ("clear", "forget", "reset"):
+        target = parts[1].lower() if len(parts) > 1 else "all"
+        if target not in ("user", "memory", "lessons", "all"):
+            return t("cmd_memory_usage")
+        ctx["clear_memory"](target)
+        return t("cmd_memory_cleared", target=target)
+    info = ctx["memory_info"]()
+    lines = [
+        t("cmd_memory_title"),
+        t("cmd_memory_user"),
+        info["user"] or t("cmd_memory_empty"),
+        "",
+        t("cmd_memory_agent"),
+        info["memory"] or t("cmd_memory_empty"),
+        "",
+        t("cmd_memory_lessons", count=len(info["lessons"])),
+    ]
+    for name in info["lessons"][:20]:
+        lines.append(f"  - {name}")
+    lines.append("")
+    lines.append(t("cmd_memory_foot"))
+    return "\n".join(lines)
+
+
 def cmd_stats(arg, ctx):
     data = ctx["stats"]()
+    t = ctx["t"]
+    avg = data.get("avg_tokens_reply_week")
+    prev = data.get("avg_tokens_reply_prev")
     lines = [
-        ctx["t"]("cmd_stats_title"),
-        ctx["t"]("cmd_stats_conversations", count=data["conversations"]),
-        ctx["t"]("cmd_stats_messages", count=data["messages"]),
-        ctx["t"]("cmd_stats_replies", count=data["assistant_messages"]),
-        ctx["t"]("cmd_stats_tokens", count=data["tokens_today"]),
+        t("cmd_stats_title"),
+        t("cmd_stats_conversations", count=data["conversations"]),
+        t("cmd_stats_messages", count=data["messages"]),
+        t("cmd_stats_replies", count=data["assistant_messages"]),
+        t("cmd_stats_tokens", count=data["tokens_today"]),
+        t("cmd_stats_avg", count=avg if avg is not None else "-"),
     ]
+    if avg is not None and prev:
+        change = round((avg - prev) / prev * 100)
+        if change < 0:
+            lines.append(t("cmd_stats_trend_down", percent=abs(change)))
+        elif change > 0:
+            lines.append(t("cmd_stats_trend_up", percent=change))
+        else:
+            lines.append(t("cmd_stats_trend_same"))
+    elif avg is not None:
+        lines.append(t("cmd_stats_trend_none"))
+    lines.append(t("cmd_stats_lessons", count=data.get("lessons", 0)))
     return "\n".join(lines)
 
 
@@ -147,6 +191,7 @@ HANDLERS = {
     "workspace": cmd_workspace,
     "clear": cmd_clear,
     "compact": cmd_compact,
+    "memory": cmd_memory,
     "stats": cmd_stats,
     "lang": cmd_lang,
     "export": cmd_export,

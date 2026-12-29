@@ -56,6 +56,8 @@ def manage_memory(target, action, content="", old_text=""):
     if action == "add":
         if not content:
             raise ValueError("content is required for add")
+        if content in current:
+            return f"{name} already has this note"
         updated = (current.rstrip() + "\n" + content + "\n").lstrip("\n") if current.strip() else content + "\n"
     elif action == "patch":
         if not old_text or old_text not in current:
@@ -81,3 +83,83 @@ def manage_memory(target, action, content="", old_text=""):
         )
     file_path(target).write_text(updated, encoding="utf-8")
     return f"{name} ({purpose}) updated: {len(updated.strip())}/{limit} characters"
+
+
+def clear_memory(target):
+    key = str(target or "all").strip().lower()
+    if key == "all":
+        for name in ("memory", "user"):
+            file_path(name).write_text("", encoding="utf-8")
+        from . import experience
+
+        experience.lesson_path().write_text("", encoding="utf-8")
+        return "all memory cleared"
+    if key == "lessons":
+        from . import experience
+
+        experience.lesson_path().write_text("", encoding="utf-8")
+        return "lessons cleared"
+    entry(key)
+    file_path(key).write_text("", encoding="utf-8")
+    return f"{key} memory cleared"
+
+
+def recall_conversations(query, limit=None):
+    import re
+
+    from extensions import db
+    from models import Conversation, Message
+    from services.commands import parse_command
+
+    limit = limit or config.RECALL_LIMIT
+    terms = [
+        term
+        for term in re.findall(r"[\w\u0600-\u06FF]+", str(query or "").lower())
+        if len(term) >= 2
+    ][:5]
+    if not terms:
+        raise ValueError("query is required")
+    rows = (
+        db.session.query(
+            Message.id,
+            Message.role,
+            Message.content,
+            Message.created_at,
+            Conversation.title,
+        )
+        .join(Conversation)
+        .filter(Message.role.in_(("user", "assistant")))
+        .order_by(Message.id.desc())
+        .limit(3000)
+        .all()
+    )
+    scored = []
+    for row in rows:
+        content = row.content or ""
+        if not content.strip():
+            continue
+        if row.role == "user" and parse_command(content) is not None:
+            continue
+        haystack = content.lower()
+        score = sum(1 for term in terms if term in haystack)
+        if score:
+            scored.append((score, row.id, row.title, row.role, row.created_at, content))
+    scored.sort(key=lambda item: (-item[0], -item[1]))
+    picked = []
+    seen = set()
+    for score, msg_id, title, role, created, content in scored:
+        key = (title, content[:120])
+        if key in seen:
+            continue
+        seen.add(key)
+        snippet = " ".join(content.split())
+        if len(snippet) > 360:
+            snippet = snippet[:360] + " ..."
+        date = created.date().isoformat() if created else ""
+        who = "User" if role == "user" else "Assistant"
+        picked.append(f"[{date}] {title} - {who}: {snippet}")
+        if len(picked) >= limit:
+            break
+    if not picked:
+        return "no matching past conversations"
+    return "\n".join(picked)

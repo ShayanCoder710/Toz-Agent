@@ -36,6 +36,14 @@ AUTO_FORMAT = os.environ.get("TOZ_FORMATTER", "auto").strip().lower()
 MEMORY_DIR = str(BASE_DIR / "instance" / "memories")
 MEMORY_MAX_CHARS = 2200
 USER_MAX_CHARS = 1375
+LESSON_MAX_CHARS = 6000
+LESSON_MAX_COUNT = 40
+LESSON_MIN_CHARS = 30
+LESSON_IN_PROMPT_CHARS = 3000
+RECALL_LIMIT = 5
+LEARN_ENABLED = os.environ.get("TOZ_LEARN", "1").strip().lower() not in ("0", "false", "no", "off")
+LEARN_EVERY = 3
+REFLECTION_MAX_TOKENS = 400
 UPLOAD_DIR = str(BASE_DIR / "instance" / "uploads")
 MAX_CHAT_IMAGES = 4
 

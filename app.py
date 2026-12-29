@@ -33,6 +33,7 @@ from models import (
     parse_attachments,
     conversation_workspace,
 )
+from services import experience, learning, memory
 from services.commands import parse_command, run_command
 from services.i18n import TRANSLATIONS, get_lang, t, translate
 from services.llm import ModelClient, ModelError, normalize_base_url
@@ -650,6 +651,26 @@ def user_stats(user_id):
         .filter(Conversation.user_id == user_id, Message.role == "assistant")
         .count()
     )
+    def window_avg(begin, end):
+        rows = (
+            Message.query.join(Conversation)
+            .filter(
+                Conversation.user_id == user_id,
+                Message.role == "assistant",
+                Message.created_at >= begin,
+                Message.created_at < end,
+            )
+            .all()
+        )
+        totals = [(row.prompt_tokens or 0) + (row.completion_tokens or 0) for row in rows]
+        totals = [value for value in totals if value > 0]
+        if not totals:
+            return None
+        return round(sum(totals) / len(totals))
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    avg_week = window_avg(now - timedelta(days=7), now + timedelta(days=1))
+    avg_prev = window_avg(now - timedelta(days=14), now - timedelta(days=7))
     today_key = today.isoformat()
     return {
         "conversations": Conversation.query.filter_by(user_id=user_id).count(),
@@ -658,6 +679,9 @@ def user_stats(user_id):
         .count(),
         "assistant_messages": assistant_count,
         "tokens_today": token_buckets.get(today_key, 0),
+        "avg_tokens_reply_week": avg_week,
+        "avg_tokens_reply_prev": avg_prev,
+        "lessons": len(experience.list_lessons()),
         "days": [
             {
                 "date": day.isoformat(),
@@ -1115,6 +1139,57 @@ def finish_turn(conversation_id, lang):
         )
 
 
+def history_user_text(history):
+    for item in reversed(history):
+        if item.get("role") != "user":
+            continue
+        content = item.get("content")
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            parts = [
+                str(part.get("text") or "")
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            ]
+            return " ".join(parts)
+    return ""
+
+
+def learn_from_turn(conversation_id, settings, lang, user_text, reply_text, tools):
+    try:
+        result = learning.review_turn(settings, user_text, reply_text, tools)
+    except Exception:
+        return
+    if not any((result.get("user"), result.get("memory"), result.get("lessons"))):
+        return
+    with app.app_context():
+        parts = []
+        if result.get("user"):
+            parts.append(translate(lang, "learned_user"))
+        if result.get("memory"):
+            parts.append(translate(lang, "learned_memory"))
+        for name in result.get("lessons") or []:
+            parts.append(translate(lang, "learned_lesson", name=name))
+        if not parts:
+            return
+        separator = "، " if lang == "fa" else ", "
+        note = translate(lang, "learned_note", parts=separator.join(parts))
+        message = store_reply(conversation_id, "command", note)
+        conv = db.session.get(Conversation, conversation_id)
+        if conv is None:
+            return
+        socketio.emit(
+            "message_created",
+            {
+                "conversation": conv.to_dict(with_count=True),
+                "message": message,
+                "is_new_conversation": False,
+            },
+            to=f"conv-{conversation_id}",
+        )
+
+
 def stream_reply(conversation_id, history, lang, user_id):
     room = f"conv-{conversation_id}"
     started_at = time.monotonic()
@@ -1124,11 +1199,15 @@ def stream_reply(conversation_id, history, lang, user_id):
     live_init(conversation_id)
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
     pieces = []
+    tools_used = []
+    failed = False
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
 
     def emit_event(event):
         if event.get("type") == "text":
             pieces.append(event["delta"])
+        elif event.get("type") == "tool_start":
+            tools_used.append(str(event.get("name") or ""))
         emit_stream(room, conversation_id, event)
 
     with app.app_context():
@@ -1212,6 +1291,7 @@ def stream_reply(conversation_id, history, lang, user_id):
     }
     try:
         if not settings["base_url"] or not settings["model"]:
+            failed = True
             emit_event({"type": "text", "delta": translate(lang, "model_not_configured")})
         else:
             try:
@@ -1225,6 +1305,7 @@ def stream_reply(conversation_id, history, lang, user_id):
                 separator = "\n\n" if pieces else ""
                 emit_event({"type": "text", "delta": separator + translate(lang, "stopped")})
     except ModelError as exc:
+        failed = True
         separator = "\n\n" if pieces else ""
         emit_event(
             {
@@ -1233,6 +1314,7 @@ def stream_reply(conversation_id, history, lang, user_id):
             }
         )
     except Exception:
+        failed = True
         separator = "\n\n" if pieces else ""
         emit_event({"type": "text", "delta": separator + translate(lang, "model_error")})
 
@@ -1241,6 +1323,7 @@ def stream_reply(conversation_id, history, lang, user_id):
     full = "".join(pieces)
     if not full.strip():
         full = translate(lang, "model_error")
+        failed = True
         emit_event({"type": "text", "delta": full})
 
     duration_ms = int((time.monotonic() - started_at) * 1000)
@@ -1258,6 +1341,16 @@ def stream_reply(conversation_id, history, lang, user_id):
         {"conversation_id": conversation_id, "message": payload},
         to=room,
     )
+    if config.LEARN_ENABLED and not failed and not cancel_event.is_set():
+        user_turns = sum(1 for item in history if item.get("role") == "user")
+        if tools_used or user_turns % config.LEARN_EVERY == 0:
+            user_text = history_user_text(history)
+            if user_text.strip():
+                threading.Thread(
+                    target=learn_from_turn,
+                    args=(conversation_id, dict(settings), lang, user_text, full, tools_used),
+                    daemon=True,
+                ).start()
 
 
 def build_command_context(user, conversation_id, keep_message_id, lang, settings):
@@ -1325,6 +1418,13 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         conv = db.session.get(Conversation, conversation_id)
         return bool(conv is not None and (conv.summary or "").strip())
 
+    def memory_info():
+        return {
+            "user": memory.read_memory("user").strip(),
+            "memory": memory.read_memory("memory").strip(),
+            "lessons": experience.lesson_titles(),
+        }
+
     def export():
         conv = db.session.get(Conversation, conversation_id)
         if conv is None:
@@ -1356,6 +1456,8 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         "compact": compact,
         "conversation_tokens": conversation_tokens,
         "is_compacted": is_compacted,
+        "memory_info": memory_info,
+        "clear_memory": memory.clear_memory,
         "stats": lambda: user_stats(user.id),
         "set_lang": set_lang,
         "current_lang": lambda: lang_box["value"],

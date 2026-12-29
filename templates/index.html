@@ -180,7 +180,16 @@
                     <span class="stat-label">{{ t('stat_tokens_today') }}</span>
                     <strong class="stat-value" id="statTokens">۰</strong>
                 </div>
+                <div class="stat">
+                    <span class="stat-label">{{ t('stat_avg_tokens') }}</span>
+                    <strong class="stat-value" id="statAvgTokens">۰</strong>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">{{ t('stat_lessons') }}</span>
+                    <strong class="stat-value" id="statLessons">۰</strong>
+                </div>
             </div>
+            <p class="drawer-note" id="statTrend" hidden></p>
             <p class="section-label">{{ t('last_seven_days') }}</p>
             <div class="chart-wrap">
                 <canvas id="statsChart" height="220" aria-label="{{ t('chart_aria') }}" role="img"></canvas>
@@ -304,6 +313,6 @@
     <script>window.TOZ_LANG = {{ lang|tojson }}; window.TOZ_I18N = {{ js_i18n|tojson }};</script>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
-    <script type="module" src="{{ url_for('static', filename='js/app.js', v='25') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/app.js', v='26') }}"></script>
 </body>
 </html>

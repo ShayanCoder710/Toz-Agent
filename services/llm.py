@@ -114,9 +114,9 @@ class ModelClient:
                 models.append(item)
         return sorted(set(models))
 
-    def complete(self, messages, usage=None):
+    def complete(self, messages, usage=None, max_tokens=None):
         parts = []
-        for kind, value in self.stream_chat(messages):
+        for kind, value in self.stream_chat(messages, max_tokens=max_tokens):
             if kind == "text":
                 parts.append(value)
             elif kind == "usage" and isinstance(usage, dict):
@@ -126,7 +126,7 @@ class ModelClient:
                 )
         return "".join(parts).strip()
 
-    def stream_chat(self, messages, tools=None, cancel_check=None):
+    def stream_chat(self, messages, tools=None, cancel_check=None, max_tokens=None):
         if not self.model:
             raise ModelError("model name is missing")
         efforts = [""]
@@ -138,7 +138,9 @@ class ModelClient:
         last_error = None
         for effort in efforts:
             try:
-                yield from self._stream_chat_once(messages, tools, effort, cancel_check=cancel_check)
+                yield from self._stream_chat_once(
+                    messages, tools, effort, cancel_check=cancel_check, max_tokens=max_tokens
+                )
                 return
             except ModelError as exc:
                 message = str(exc).lower()
@@ -150,7 +152,7 @@ class ModelClient:
         if last_error is not None:
             raise last_error
 
-    def _stream_chat_once(self, messages, tools, effort, cancel_check=None):
+    def _stream_chat_once(self, messages, tools, effort, cancel_check=None, max_tokens=None):
         payload = {
             "model": self.model,
             "messages": messages,
@@ -161,6 +163,8 @@ class ModelClient:
             payload["reasoning_effort"] = effort
         if tools:
             payload["tools"] = tools
+        if max_tokens:
+            payload["max_tokens"] = int(max_tokens)
         attempts = self.attempts
         for attempt in range(attempts):
             got_data = False
@@ -213,6 +217,11 @@ class ModelClient:
                 if (
                     "stream_options" in str(exc).lower()
                     and payload.pop("stream_options", None) is not None
+                ):
+                    continue
+                if (
+                    "max_tokens" in str(exc).lower()
+                    and payload.pop("max_tokens", None) is not None
                 ):
                     continue
                 raise

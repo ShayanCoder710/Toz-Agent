@@ -44,6 +44,9 @@ const el = {
     statMessages: $("#statMessages"),
     statReplies: $("#statReplies"),
     statTokens: $("#statTokens"),
+    statAvgTokens: $("#statAvgTokens"),
+    statLessons: $("#statLessons"),
+    statTrend: $("#statTrend"),
     statsChart: $("#statsChart"),
     settingsBtn: $("#settingsBtn"),
     settingsDrawer: $("#settingsDrawer"),
@@ -136,6 +139,7 @@ const COMMANDS = [
     { name: "/workspace", key: "cmd_workspace" },
     { name: "/clear", key: "cmd_clear" },
     { name: "/compact", key: "cmd_compact" },
+    { name: "/memory", key: "cmd_memory" },
     { name: "/stats", key: "cmd_stats" },
     { name: "/lang", key: "cmd_lang" },
     { name: "/export", key: "cmd_export" },
@@ -1286,6 +1290,8 @@ function toolIcon(name) {
         todo: "bi-check2-square",
         clarify: "bi-question-circle",
         memory: "bi-journal-bookmark",
+        lesson: "bi-lightbulb",
+        recall: "bi-clock-history",
         skill: "bi-lightbulb",
         browser: "bi-window",
         generate_image: "bi-image",
@@ -1825,6 +1831,23 @@ async function openStats() {
         el.statMessages.textContent = fa(data.messages);
         el.statReplies.textContent = fa(data.assistant_messages);
         el.statTokens.textContent = fa(data.tokens_today);
+        const avg = data.avg_tokens_reply_week;
+        const prev = data.avg_tokens_reply_prev;
+        el.statAvgTokens.textContent = avg ? fa(avg) : "—";
+        el.statLessons.textContent = fa(data.lessons || 0);
+        if (!avg) {
+            el.statTrend.hidden = true;
+        } else {
+            el.statTrend.hidden = false;
+            if (!prev) {
+                el.statTrend.textContent = tr("stat_trend_none");
+            } else {
+                const change = Math.round(((avg - prev) / prev) * 100);
+                if (change < 0) el.statTrend.textContent = tr("stat_trend_down", { percent: fa(Math.abs(change)) });
+                else if (change > 0) el.statTrend.textContent = tr("stat_trend_up", { percent: fa(change) });
+                else el.statTrend.textContent = tr("stat_trend_same");
+            }
+        }
         renderChart(data.days);
     } catch (err) {
         toast(err.message, "error");

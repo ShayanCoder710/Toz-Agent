@@ -17,6 +17,7 @@ from pathlib import Path
 
 import config
 from . import documents
+from . import experience
 from . import media
 from . import memory
 
@@ -264,6 +265,37 @@ TOOL_SPECS = [
                     "old_text": {"type": "string", "description": "Existing text for patch or remove."},
                 },
                 "required": ["target", "action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "lesson",
+            "description": "Save, read, search or remove learned lessons from experience (procedures that worked or mistakes to avoid). Before a familiar task, search lessons; after a task that taught something reusable, save a short lesson. Actions: save, remove, search, list.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["save", "remove", "search", "list"], "description": "save adds or updates a lesson, remove deletes it, search finds lessons, list shows names."},
+                    "name": {"type": "string", "description": "Short lesson name for save or remove."},
+                    "content": {"type": "string", "description": "What to do, when and why. Required for save."},
+                    "query": {"type": "string", "description": "Words to look for in search."},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "recall",
+            "description": "Search past conversations for details that are not in the current chat (earlier decisions, paths, preferences, facts). Returns short matching snippets.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Words to look for."},
+                },
+                "required": ["query"],
             },
         },
     },
@@ -1161,6 +1193,33 @@ def tool_memory(root, args, session):
         raise ToolError(str(exc))
 
 
+def tool_lesson(root, args, session):
+    action = str(args.get("action") or "list").strip().lower()
+    try:
+        if action in ("save", "add", "update"):
+            return experience.save_lesson(args.get("name"), args.get("content") or "")
+        if action == "remove":
+            return experience.remove_lesson(args.get("name") or "")
+        if action == "search":
+            items = experience.search_lessons(args.get("query") or "")
+            if not items:
+                return "no matching lessons"
+            return "\n\n".join(f"## {item['name']}\n{item['content']}" for item in items)
+        if action == "list":
+            names = experience.lesson_titles()
+            return "\n".join(f"- {name}" for name in names) if names else "no lessons saved yet"
+        raise ValueError("action must be save, remove, search or list")
+    except ValueError as exc:
+        raise ToolError(str(exc))
+
+
+def tool_recall(root, args, session):
+    try:
+        return memory.recall_conversations(args.get("query") or "")
+    except ValueError as exc:
+        raise ToolError(str(exc))
+
+
 def tool_skill(root, args, session):
     paths = [Path(config.BASE_DIR) / "SKILL.md"]
     local = root / "SKILL.md"
@@ -1170,11 +1229,14 @@ def tool_skill(root, args, session):
     for path in paths:
         if path.is_file():
             chunks.append(path.read_text(encoding="utf-8", errors="replace"))
-    if not chunks:
+    name = str(args.get("name") or "").strip().lower()
+    if not chunks and not experience.list_lessons():
         raise ToolError("SKILL.md was not found")
     content = "\n\n".join(chunks)
-    name = str(args.get("name") or "").strip().lower()
     if not name:
+        learned = experience.snapshot()
+        if learned:
+            content = (content + "\n\n# Learned lessons\n\n" + learned).strip()
         return content
     lines = content.splitlines()
     start = None
@@ -1182,14 +1244,17 @@ def tool_skill(root, args, session):
         if line.startswith("## ") and name in line[3:].strip().lower():
             start = index
             break
-    if start is None:
-        raise ToolError(f"skill not found: {name}")
-    end = len(lines)
-    for index in range(start + 1, len(lines)):
-        if lines[index].startswith("## "):
-            end = index
-            break
-    return "\n".join(lines[start:end]).strip()
+    if start is not None:
+        end = len(lines)
+        for index in range(start + 1, len(lines)):
+            if lines[index].startswith("## "):
+                end = index
+                break
+        return "\n".join(lines[start:end]).strip()
+    for item in experience.list_lessons():
+        if name in item["name"].lower() or item["name"].lower() in name:
+            return f"## {item['name']}\n{item['content']}"
+    raise ToolError(f"skill not found: {name}")
 
 
 def tool_browser(root, args, session):
@@ -1452,6 +1517,8 @@ SESSION_HANDLERS = {
     "todo": tool_todo,
     "clarify": tool_clarify,
     "memory": tool_memory,
+    "lesson": tool_lesson,
+    "recall": tool_recall,
     "skill": tool_skill,
     "browser": tool_browser,
     "generate_image": tool_generate_image,
