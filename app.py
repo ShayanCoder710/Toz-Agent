@@ -627,9 +627,9 @@ def delete_queue_item(item_id):
 
 
 def user_stats(user_id):
-    today = utcnow().date()
+    today = datetime.now().date()
     days = [today - timedelta(days=offset) for offset in range(6, -1, -1)]
-    start = datetime.combine(days[0], datetime.min.time(), tzinfo=timezone.utc)
+    start = datetime.combine(days[0], datetime.min.time()).astimezone(timezone.utc)
     messages = (
         Message.query.join(Conversation)
         .filter(Conversation.user_id == user_id, Message.created_at >= start)
@@ -641,7 +641,7 @@ def user_stats(user_id):
         created = msg.created_at
         if created.tzinfo is None:
             created = created.replace(tzinfo=timezone.utc)
-        key = created.date().isoformat()
+        key = created.astimezone().date().isoformat()
         if key in buckets:
             buckets[key] += 1
             token_buckets[key] += (msg.prompt_tokens or 0) + (msg.completion_tokens or 0)

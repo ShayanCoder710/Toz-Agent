@@ -143,7 +143,7 @@ const COMMANDS = [
 
 const fa = (value) => num(value);
 const timeFmt = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" });
-const dateFmt = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "long" });
+const dateFmt = new Intl.DateTimeFormat(LOCALE, { day: "numeric", month: "short" });
 const weekdayFmt = new Intl.DateTimeFormat(LOCALE, { weekday: "short" });
 
 function parseDate(value) {
@@ -2134,11 +2134,12 @@ async function loadModels() {
 
 function renderChart(days) {
     if (typeof Chart === "undefined") return;
+    const now = new Date();
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
     const labels = days.map((d) => {
         const date = new Date(d.date + "T00:00:00");
-        const today = new Date();
-        const isToday = date.toDateString() === today.toDateString();
-        return isToday ? tr("today") : weekdayFmt.format(date);
+        const isToday = d.date === todayLocal;
+        return isToday ? tr("today") : dateFmt.format(date);
     });
     const values = days.map((d) => d.count);
 
