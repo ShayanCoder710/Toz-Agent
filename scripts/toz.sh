@@ -1,7 +1,29 @@
 #!/usr/bin/env bash
 DIR="__DIR__"
 
+usage() {
+    cat <<'EOF'
+Toz Agent
+
+Usage: toz [command]
+
+Commands:
+  toz            Start Toz and open the browser
+  toz help       Show this help
+  toz update     Update Toz to the latest version
+  toz doctor     Check the tools Toz needs
+  toz uninstall  Remove Toz and all its data
+EOF
+}
+
 case "${1:-}" in
+    "")
+        cd "$DIR" && exec ./.venv/bin/python launcher.py
+        ;;
+    help|--help|-h)
+        usage
+        exit 0
+        ;;
     update)
         if [ -f "$DIR/scripts/update.sh" ]; then
             exec bash "$DIR/scripts/update.sh"
@@ -24,6 +46,10 @@ case "${1:-}" in
         echo "Toz is not installed."
         exit 1
         ;;
+    *)
+        echo "Unknown command: $1"
+        echo ""
+        usage
+        exit 1
+        ;;
 esac
-
-cd "$DIR" && exec ./.venv/bin/python launcher.py

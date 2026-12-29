@@ -1,15 +1,47 @@
 @echo off
-if /I "%~1"=="update" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "__DIR__\scripts\update.ps1"
-    exit /b %ERRORLEVEL%
-)
-if /I "%~1"=="uninstall" (
-    powershell -NoProfile -ExecutionPolicy Bypass -File "__DIR__\scripts\uninstall.ps1" %2 %3 %4
-    exit /b %ERRORLEVEL%
-)
-if /I "%~1"=="doctor" (
-    "__DIR__\.venv\Scripts\python.exe" "__DIR__\scripts\doctor.py"
-    exit /b %ERRORLEVEL%
-)
+setlocal
+if "%~1"=="" goto :start
+if /I "%~1"=="help" goto :help
+if /I "%~1"=="--help" goto :help
+if /I "%~1"=="-h" goto :help
+if /I "%~1"=="update" goto :update
+if /I "%~1"=="uninstall" goto :uninstall
+if /I "%~1"=="doctor" goto :doctor
+echo Unknown command: %~1
+echo.
+call :usage
+exit /b 1
+
+:start
 cd /d "__DIR__"
 "__DIR__\.venv\Scripts\pythonw.exe" launcher.py
+exit /b
+
+:update
+powershell -NoProfile -ExecutionPolicy Bypass -File "__DIR__\scripts\update.ps1"
+exit /b
+
+:uninstall
+powershell -NoProfile -ExecutionPolicy Bypass -File "__DIR__\scripts\uninstall.ps1" %2 %3 %4
+exit /b
+
+:doctor
+"__DIR__\.venv\Scripts\python.exe" "__DIR__\scripts\doctor.py"
+exit /b
+
+:help
+call :usage
+exit /b 0
+
+:usage
+echo Toz Agent
+echo.
+echo Usage: toz [command]
+echo.
+echo Commands:
+echo   toz            Start Toz and open the browser
+echo   toz help       Show this help
+echo   toz update     Update Toz to the latest version
+echo   toz doctor     Check the tools Toz needs
+echo   toz uninstall  Remove Toz and all its data
+exit /b 0
