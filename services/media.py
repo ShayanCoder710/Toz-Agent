@@ -300,8 +300,10 @@ def _speech_format(wav):
     if ffmpeg:
         mp3 = wav.with_suffix(".mp3")
         try:
+            # Use ffmpeg with better quality settings
             proc = subprocess.run(
-                [ffmpeg, "-y", "-loglevel", "error", "-i", str(wav), str(mp3)],
+                [ffmpeg, "-y", "-loglevel", "error", "-i", str(wav), 
+                 "-vn", "-acodec", "libmp3lame", "-ab", "128k", "-ar", "22050", str(mp3)],
                 capture_output=True,
                 timeout=120,
             )
@@ -315,6 +317,54 @@ def _speech_format(wav):
 def _local_speech(text):
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "speech.wav"
+        
+        # Try Piper-TTS first (highest quality)
+        piper = shutil.which("piper")
+        if piper:
+            # Check for Piper models directory
+            piper_models = [
+                "/usr/share/piper/models",
+                "/usr/local/share/piper/models", 
+                "/opt/piper/models",
+                str(Path.home() / ".local" / "share" / "piper" / "models"),
+                str(Path(tmp) / "models")
+            ]
+            
+            # Find appropriate voice model
+            lang = "fa" if re.search(r"[\u0600-\u06FF]", text) else "en"
+            voice_model = None
+            
+            for models_dir in piper_models:
+                models_path = Path(models_dir)
+                if models_path.exists():
+                    # Look for voice models
+                    for model_file in models_path.glob("*.onnx"):
+                        model_name = model_file.stem
+                        if lang == "fa" and ("farsi" in model_name.lower() or "persian" in model_name.lower() or "fa" in model_name.lower()):
+                            voice_model = str(model_file)
+                            break
+                        elif lang == "en" and ("en" in model_name.lower() or model_name.lower().startswith(("en_", "eng"))):
+                            voice_model = str(model_file)
+                            break
+                    if voice_model:
+                        break
+            
+            if voice_model:
+                try:
+                    # Use piper with the found model
+                    proc = subprocess.run(
+                        [piper, "--model", voice_model, "--output_file", str(wav)],
+                        input=text[:8000],
+                        text=True,
+                        capture_output=True,
+                        timeout=180,
+                    )
+                    if proc.returncode == 0 and wav.is_file() and wav.stat().st_size > 44:
+                        return _speech_format(wav)
+                except Exception:
+                    pass
+        
+        # Try espeak-ng/espeak as fallback
         exe = shutil.which("espeak-ng") or shutil.which("espeak")
         if exe:
             lang = "fa" if re.search(r"[\u0600-\u06FF]", text) else "en"
@@ -330,6 +380,8 @@ def _local_speech(text):
                 proc = None
             if proc is not None and proc.returncode == 0 and wav.is_file() and wav.stat().st_size > 44:
                 return _speech_format(wav)
+        
+        # Try pico2wave for English text
         pico = shutil.which("pico2wave")
         if pico and not re.search(r"[\u0600-\u06FF]", text):
             try:
@@ -338,6 +390,8 @@ def _local_speech(text):
                 proc = None
             if proc is not None and proc.returncode == 0 and wav.is_file() and wav.stat().st_size > 44:
                 return _speech_format(wav)
+        
+        # Try macOS say command
         say = shutil.which("say")
         if say:
             source = Path(tmp) / "say.txt"
@@ -352,6 +406,8 @@ def _local_speech(text):
                 proc = None
             if proc is not None and proc.returncode == 0 and wav.is_file() and wav.stat().st_size > 44:
                 return _speech_format(wav)
+        
+        # Try Windows PowerShell as last resort
         if os.name == "nt" and shutil.which("powershell"):
             script = (
                 "Add-Type -AssemblyName System.Speech; "
@@ -371,6 +427,7 @@ def _local_speech(text):
                 proc = None
             if proc is not None and proc.returncode == 0 and wav.is_file() and wav.stat().st_size > 44:
                 return _speech_format(wav)
+    
     raise MediaError("no speech model or local speech engine is available")
 
 
@@ -403,6 +460,8 @@ def generate_speech(settings, text, voice="", model=""):
             if data:
                 return data, "mp3"
             error = "audio response is empty"
+    
+    # Try local speech with Piper-TTS as primary option
     try:
         return _local_speech(text)
     except MediaError as exc:
