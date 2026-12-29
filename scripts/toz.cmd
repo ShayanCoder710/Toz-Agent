@@ -1,5 +1,16 @@
 @echo off
-setlocal
+setlocal enabledelayedexpansion
+
+:: Validate directory path
+set "DIR=__DIR__"
+if not exist "%DIR%" (
+    echo Error: Installation directory not found: %DIR%
+    exit /b 1
+)
+if "%DIR%" == "" (
+    echo Error: Invalid installation directory
+    exit /b 1
+)
 if "%~1"=="" goto :start
 if /I "%~1"=="help" goto :help
 if /I "%~1"=="--help" goto :help

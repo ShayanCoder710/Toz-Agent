@@ -3,8 +3,21 @@ $ErrorActionPreference = "Stop"
 $dir = Join-Path $env:USERPROFILE "Toz-Agent"
 $python = Join-Path $dir ".venv\Scripts\python.exe"
 
-if (-not (Test-Path (Join-Path $dir ".git")) -or -not (Test-Path $python)) {
-    Write-Host "Toz is not installed. Install it first:"
+# Helper function to check if directory is writable
+function Test-Writable($path) {
+    if (-not (Test-Path $path)) { return $false }
+    try {
+        $testFile = Join-Path $path "testwrite-$([Guid]::NewGuid()).txt"
+        Set-Content -Path $testFile -Value "test" -ErrorAction Stop
+        Remove-Item -Path $testFile -ErrorAction SilentlyContinue
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+if (-not (Test-Path (Join-Path $dir ".git")) -or -not (Test-Path $python) -or -not (Test-Writable $dir)) {
+    Write-Host "Toz is not installed properly. Install it first:"
     Write-Host "irm https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.ps1 | iex"
     exit 1
 }

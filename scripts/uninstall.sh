@@ -8,13 +8,30 @@ DESKTOP_FILE="$HOME/Desktop/toz-agent.desktop"
 MAC_APP="$HOME/Applications/Toz Agent.app"
 YES=0
 
-if [ "${1:-}" = "-y" ] || [ "${1:-}" = "--yes" ]; then
-    YES=1
+# Validate paths before proceeding
+if [[ ! -d "$DIR" ]]; then
+    DIR=""
+fi
+if [[ ! -f "$BIN" ]]; then
+    BIN=""
+fi
+if [[ ! -f "$DESKTOP" ]]; then
+    DESKTOP=""
+fi
+if [[ ! -f "$DESKTOP_FILE" ]]; then
+    DESKTOP_FILE=""
+fi
+if [[ ! -d "$MAC_APP" ]]; then
+    MAC_APP=""
 fi
 
-if [ ! -e "$DIR" ] && [ ! -e "$BIN" ] && [ ! -e "$DESKTOP" ] && [ ! -e "$MAC_APP" ]; then
+if [[ -z "$DIR" && -z "$BIN" && -z "$DESKTOP" && -z "$MAC_APP" ]]; then
     echo "Toz is not installed."
     exit 0
+fi
+
+if [ "${1:-}" = "-y" ] || [ "${1:-}" = "--yes" ]; then
+    YES=1
 fi
 
 if [ "$YES" -ne 1 ]; then

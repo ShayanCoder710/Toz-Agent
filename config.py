@@ -1,4 +1,5 @@
 import os
+import uuid
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -16,7 +17,7 @@ def data_dir():
 DATA_DIR = data_dir()
 (DATA_DIR / "instance").mkdir(parents=True, exist_ok=True)
 
-SECRET_KEY = os.environ.get("TOZ_SECRET_KEY", "toz-local-dev-secret")
+SECRET_KEY = os.environ.get("TOZ_SECRET_KEY") or os.environ.get("SECRET_KEY", "toz-local-dev-secret-" + str(uuid.uuid4())[:8])
 SQLALCHEMY_DATABASE_URI = os.environ.get(
     "TOZ_DATABASE_URL", f"sqlite:///{DATA_DIR / 'instance' / 'toz.db'}"
 )
@@ -57,6 +58,11 @@ RECALL_LIMIT = 5
 LEARN_ENABLED = os.environ.get("TOZ_LEARN", "1").strip().lower() not in ("0", "false", "no", "off")
 LEARN_EVERY = 3
 REFLECTION_MAX_TOKENS = 400
+AUTOMATION_POLL_SECONDS = 2
+EMAIL_POLL_SECONDS = 30
+EMAIL_BODY_CHARS = 4000
+FILE_WATCH_MAX_FILES = 2000
+WEBHOOK_BODY_CHARS = 4000
 UPLOAD_DIR = str(DATA_DIR / "instance" / "uploads")
 MAX_CHAT_IMAGES = 4
 

@@ -3,6 +3,30 @@ $ErrorActionPreference = "Stop"
 $repo = "https://github.com/ShayanCoder710/Toz-Agent.git"
 $dir = Join-Path $env:USERPROFILE "Toz-Agent"
 
+# Helper function to check if directory is writable
+function Test-Writable($path) {
+    if (-not (Test-Path $path)) { return $false }
+    try {
+        $testFile = Join-Path $path "testwrite-$([Guid]::NewGuid()).txt"
+        Set-Content -Path $testFile -Value "test" -ErrorAction Stop
+        Remove-Item -Path $testFile -ErrorAction SilentlyContinue
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# Validate installation directory
+if (-not (Test-Path $dir)) {
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+}
+if (-not (Test-Path $dir) -or -not (Test-Path $dir -PathType Container)) {
+    throw "Failed to create installation directory: $dir"
+}
+if (-not (Test-Writable $dir)) {
+    throw "No write permission for directory: $dir"
+}
+
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     throw "git is required. Please install git first."
 }

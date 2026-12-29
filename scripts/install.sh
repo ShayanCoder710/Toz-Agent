@@ -5,6 +5,17 @@ REPO="https://github.com/ShayanCoder710/Toz-Agent.git"
 DIR="$HOME/Toz-Agent"
 OS="$(uname -s)"
 
+# Validate installation directory
+if [[ ! -d "$DIR" ]]; then
+    echo "Creating installation directory: $DIR"
+    mkdir -p "$DIR" || { echo "Failed to create directory: $DIR"; exit 1; }
+fi
+
+if [[ ! -w "$DIR" ]]; then
+    echo "Error: No write permission for directory: $DIR"
+    exit 1
+fi
+
 if ! command -v git >/dev/null 2>&1; then
     echo "git is required. Please install git first."
     exit 1
@@ -45,7 +56,11 @@ if ! .venv/bin/python -m pip install -r requirements.txt; then
     .venv/bin/python -m pip install --index-url https://pypi.org/simple -r requirements.txt
 fi
 
-chmod +x launcher.py scripts/*.sh
+chmod +x launcher.py scripts/*.sh 2>/dev/null || {
+    echo "Warning: Could not set executable permissions on some files"
+    chmod +x launcher.py || echo "Warning: Could not set executable permission on launcher.py"
+    chmod +x scripts/*.sh || echo "Warning: Could not set executable permissions on scripts"
+}
 write_toz_bin() {
     mkdir -p "$HOME/.local/bin"
     sed "s|__DIR__|$DIR|g" "$DIR/scripts/toz.sh" > "$HOME/.local/bin/toz"

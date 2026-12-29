@@ -9,7 +9,28 @@ $desktopShortcut = Join-Path ([Environment]::GetFolderPath("Desktop")) "Toz Agen
 $startShortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\Toz Agent.lnk"
 $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TozAgent"
 
-if (-not (Test-Path $dir) -and -not (Test-Path $cmdPath) -and -not (Test-Path $desktopShortcut) -and -not (Test-Path $startShortcut) -and -not (Test-Path $uninstallKey)) {
+# Helper function to check if directory is writable
+function Test-Writable($path) {
+    if (-not (Test-Path $path)) { return $false }
+    try {
+        $testFile = Join-Path $path "testwrite-$([Guid]::NewGuid()).txt"
+        Set-Content -Path $testFile -Value "test" -ErrorAction Stop
+        Remove-Item -Path $testFile -ErrorAction SilentlyContinue
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+# Validate paths before proceeding
+$exists = @()
+if (Test-Path $dir) { $exists += "dir" }
+if (Test-Path $cmdPath) { $exists += "cmd" }
+if (Test-Path $desktopShortcut) { $exists += "desktop" }
+if (Test-Path $startShortcut) { $exists += "start" }
+if (Test-Path $uninstallKey) { $exists += "uninstall" }
+
+if ($exists.Count -eq 0) {
     Write-Host "Toz is not installed."
     exit 0
 }

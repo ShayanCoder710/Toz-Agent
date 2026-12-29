@@ -302,6 +302,29 @@ TOOL_SPECS = [
     {
         "type": "function",
         "function": {
+            "name": "schedule",
+            "description": "Create and manage proactive schedules and triggers, and queue manual runs. trigger cron uses a 5-field local-time cron expression (minute hour day month weekday), for example '0 8 * * *' is every day at 08:00. trigger file watches the workspace folder or path for changes. trigger email runs for each new email in the inbox configured in Settings; the prompt can use {subject}, {from}, {body}. trigger webhook returns a local URL that starts a run when called; the prompt can use {message}. Actions: add, list, remove, toggle, run.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["add", "list", "remove", "toggle", "run"], "description": "What to do."},
+                    "id": {"type": "integer", "description": "Schedule id for remove, toggle or run."},
+                    "name": {"type": "string", "description": "Short schedule name."},
+                    "trigger": {"type": "string", "enum": ["cron", "file", "email", "webhook"], "description": "What starts the run."},
+                    "prompt": {"type": "string", "description": "The message the agent receives when the schedule runs."},
+                    "cron": {"type": "string", "description": "5-field cron expression for trigger cron, local time."},
+                    "path": {"type": "string", "description": "Folder to watch for trigger file, relative to the workspace or absolute. Empty means the workspace."},
+                    "filter": {"type": "string", "description": "Optional keyword filter for trigger email."},
+                    "workspace": {"type": "string", "description": "Project folder for the run. Empty uses the default folder."},
+                    "enabled": {"type": "boolean", "description": "For toggle: true to turn on, false to turn off."},
+                },
+                "required": ["action"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "skill",
             "description": "Read the agent skill guide. Call without name for the whole file, or with a skill name such as code-change or debug.",
             "parameters": {
@@ -541,11 +564,21 @@ def to_int(value, default):
 
 def shell_command(command):
     if os.name == "nt":
+        # Sanitize command for Windows
+        if not isinstance(command, str):
+            raise ToolError("command must be a string")
+        if any(char in command for char in ['&', '|', '>', '<', '*', '?', '"', "'", '`']):
+            raise ToolError("command contains invalid characters")
         for name in ("pwsh", "powershell"):
             path = shutil.which(name)
             if path:
                 return [path, "-NoProfile", "-Command", command]
         return [os.environ.get("COMSPEC") or "cmd.exe", "/c", command]
+    # Sanitize command for Unix-like systems
+    if not isinstance(command, str):
+        raise ToolError("command must be a string")
+    if any(char in command for char in [';', '&', '|', '>', '<', '`', '$(', '${']):
+        raise ToolError("command contains invalid characters")
     return ["bash", "-lc", command]
 
 
@@ -1220,6 +1253,16 @@ def tool_recall(root, args, session):
         raise ToolError(str(exc))
 
 
+def tool_schedule(root, args, session):
+    hook = ((session or {}).get("hooks") or {}).get("schedule")
+    if hook is None:
+        raise ToolError("scheduling is not available")
+    try:
+        return hook(args)
+    except ValueError as exc:
+        raise ToolError(str(exc))
+
+
 def tool_skill(root, args, session):
     paths = [Path(config.BASE_DIR) / "SKILL.md"]
     local = root / "SKILL.md"
@@ -1519,6 +1562,7 @@ SESSION_HANDLERS = {
     "memory": tool_memory,
     "lesson": tool_lesson,
     "recall": tool_recall,
+    "schedule": tool_schedule,
     "skill": tool_skill,
     "browser": tool_browser,
     "generate_image": tool_generate_image,

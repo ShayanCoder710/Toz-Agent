@@ -3,6 +3,17 @@ set -euo pipefail
 
 DIR="$HOME/Toz-Agent"
 
+# Validate installation directory
+if [[ ! -d "$DIR" ]]; then
+    echo "Error: Toz installation not found at: $DIR"
+    exit 1
+fi
+
+if [[ ! -w "$DIR" ]]; then
+    echo "Error: No write permission for directory: $DIR"
+    exit 1
+fi
+
 if [ ! -d "$DIR/.git" ] || [ ! -x "$DIR/.venv/bin/python" ]; then
     echo "Toz is not installed. Install it first:"
     echo "curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.sh | bash"

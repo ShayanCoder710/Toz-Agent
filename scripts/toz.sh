@@ -1,5 +1,16 @@
 #!/usr/bin/env bash
+set -euo pipefail
+
+# Validate directory path
 DIR="__DIR__"
+if [[ ! -d "$DIR" ]]; then
+    echo "Error: Installation directory not found: $DIR"
+    exit 1
+fi
+if [[ "$DIR" != *"Toz-Agent" ]]; then
+    echo "Error: Invalid installation directory"
+    exit 1
+fi
 
 usage() {
     cat <<'EOF'

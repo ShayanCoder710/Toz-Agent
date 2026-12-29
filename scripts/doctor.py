@@ -37,7 +37,7 @@ def check_python():
     ok("Python", version)
     modules = [
         "flask",
-        "flask_socketio",
+        "flask_socketio", 
         "flask_sqlalchemy",
         "docx",
         "pptx",
@@ -50,7 +50,10 @@ def check_python():
     for name in modules:
         try:
             importlib.import_module(name)
-        except Exception:
+        except ImportError:
+            absent.append(name)
+        except Exception as e:
+            print(f"Warning: Failed to import {name}: {e}")
             absent.append(name)
     if absent:
         missing("Python packages", "missing: " + ", ".join(absent) + "; run: toz update")
