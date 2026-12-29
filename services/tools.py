@@ -438,6 +438,23 @@ TOOL_SPECS = [
     {
         "type": "function",
         "function": {
+            "name": "create_pdf",
+            "description": "Create a polished PDF from a structured specification. Workflow: write the content yourself, read the pdf skill with the skill tool, build the spec, call this tool, check the validation result, then tell the user the saved path (the PDF is also attached to the chat for download). The spec is a JSON object: title, author, language (auto, fa or en), page {size A4/Letter/Legal/A3/A5, orientation portrait/landscape, margin_mm 10-40}, theme {accent, heading_color, font_size 8-16}, footer, cover {title, subtitle, author, date, meta[]}, pages [{blocks: [...]}], or blocks [...] for one page. Block types: heading {level 1-4, text}; text {text}; bullets {items[]}; numbers {items[]}; table {header[] optional, rows[[...]], widths[] optional, caption}; image {path relative to the project folder, width, height, caption, align left/center/right}; quote {text}; code {text}; spacer {height}; page_break. For a simple document you can pass markdown instead of spec. The tool renders with ReportLab, validates the PDF with pypdf, and saves it in the project folder.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Output PDF path in the project folder, for example report.pdf."},
+                    "spec": {"type": "object", "description": "Structured PDF specification (pages, blocks, tables, images)."},
+                    "markdown": {"type": "string", "description": "Optional simple Markdown content used when spec is not given."},
+                    "title": {"type": "string", "description": "Optional document title when the spec has none."},
+                },
+                "required": ["path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "create_document",
             "description": "Create a Word (.docx), PowerPoint (.pptx) or PDF (.pdf) file from Markdown text. Headings (#, ##), bullet lists (- ), numbered lists, tables and code blocks are kept. Persian text is written right-to-left. For slides, separate each slide with a line '---'; the first line of a slide is its title and '- ' lines are bullets. Saves the file in the project folder.",
             "parameters": {
@@ -1499,6 +1516,39 @@ def tool_generate_video(root, args, session):
     return saved_result(root, target, data, "video", session)
 
 
+def tool_create_pdf(root, args, session):
+    target = resolve_path(root, args.get("path"))
+    if target == root or target.is_dir():
+        raise ToolError("path must point to a file")
+    raw_spec = args.get("spec")
+    markdown = args.get("markdown") if isinstance(args.get("markdown"), str) else ""
+    if not markdown and isinstance(args.get("content"), str):
+        markdown = args.get("content")
+    title = str(args.get("title") or "").strip()
+    try:
+        from . import pdf_builder
+
+        report = pdf_builder.build_pdf(
+            target, raw_spec=raw_spec, markdown=markdown, title=title, root=root
+        )
+    except documents.DocumentError as exc:
+        raise ToolError(str(exc))
+    media = save_media_item(session, target, "file")
+    lines = [
+        f"created PDF file {target.name}",
+        f"Saved at {target.relative_to(root)}.",
+        f"Pages: {report['pages']} ({report['bytes']} bytes, {report['text_chars']} text characters).",
+        "Validation: passed (file exists, PDF header is valid, pages open, text is readable).",
+    ]
+    for warning in report["warnings"]:
+        lines.append(f"Warning: {warning}.")
+    if media:
+        lines.append("Delivery: the PDF is attached to this reply as a download link in the chat.")
+    else:
+        lines.append("Delivery: the PDF is saved in the project folder.")
+    return {"text": "\n".join(lines), "media": media}
+
+
 def tool_create_document(root, args):
     target = resolve_path(root, args.get("path"))
     if target == root or target.is_dir():
@@ -1551,6 +1601,7 @@ HANDLERS = {
     "fetch_url": tool_fetch_url,
     "web_search": tool_web_search,
     "view_image": tool_view_image,
+    "create_pdf": tool_create_pdf,
     "create_document": tool_create_document,
     "read_document": tool_read_document,
     "edit_document": tool_edit_document,

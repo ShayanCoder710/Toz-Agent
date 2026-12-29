@@ -335,8 +335,9 @@ function setActiveHeader(title, hasConversation) {
 
 function mediaKind(item) {
     const kind = String(item.kind || "").toLowerCase();
-    if (kind === "image" || kind === "audio" || kind === "video") return kind;
+    if (kind === "image" || kind === "audio" || kind === "video" || kind === "file") return kind;
     const mime = String(item.mime || "").toLowerCase();
+    if (mime === "application/pdf") return "file";
     if (mime.startsWith("audio/")) return "audio";
     if (mime.startsWith("video/")) return "video";
     return "image";
@@ -486,6 +487,26 @@ function createMediaNode(item) {
         return link;
     }
     if (kind === "audio") return createAudioNode(item);
+    if (kind === "file") {
+        const link = document.createElement("a");
+        link.className = "msg-file-card";
+        link.href = item.url;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.download = item.name || "file";
+        const icon = document.createElement("i");
+        icon.className = "bi bi-file-earmark-pdf";
+        icon.setAttribute("aria-hidden", "true");
+        const info = document.createElement("span");
+        info.className = "msg-file-info";
+        const name = document.createElement("strong");
+        name.textContent = item.name || tr("pdf_file");
+        const action = document.createElement("span");
+        action.textContent = tr("download_pdf");
+        info.append(name, action);
+        link.append(icon, info);
+        return link;
+    }
     const box = document.createElement("div");
     box.className = `msg-media-box is-${kind}`;
     const media = document.createElement("video");

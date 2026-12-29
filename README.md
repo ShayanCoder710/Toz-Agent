@@ -210,12 +210,13 @@ You can also set these values with environment variables:
 - `generate_speech`: make a voice message from text; falls back to a local engine (espeak-ng/espeak/pico2wave on Linux, Windows SAPI on Windows, `say` on macOS).
 - `browser`: open a page in headless Chromium, read text or take a screenshot. Needs Node.js, the `playwright` package and a Chromium, Chrome or Edge browser.
 - `generate_video`: make a short video from a text prompt.
+- `create_pdf`: build a PDF from a structured specification (pages, headings, text, lists, tables, images, cover and footer). It follows the `pdf` skill, renders with ReportLab, validates the file with pypdf and attaches it to the chat for download.
 - `create_document`, `read_document`, `edit_document`: make, read and edit Word (`.docx`), PowerPoint (`.pptx`) and PDF files offline, including right-to-left Persian text.
 - `memory`: save, edit or remove stable notes in the user profile (`user`) and agent memory (`memory`) in the `facts` table.
 - `lesson`: save, search, list or remove learned lessons that apply in every chat.
 - `recall`: keyword search over saved facts and past conversation messages for old decisions, paths and preferences.
 
-Generated images, audio and videos are shown in the chat. Tools only work inside the workspace and reject paths outside it.
+Generated images, audio, videos and PDF files are shown in the chat. Tools only work inside the workspace and reject paths outside it.
 
 ## Structure
 

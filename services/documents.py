@@ -829,7 +829,9 @@ def create_document(path, content, title=""):
     if suffix == ".pptx":
         summary = create_pptx(path, content, title)
         return f"{summary.replace('created', 'created PowerPoint file')} {path.name}"
-    create_pdf(path, content, title)
+    from . import pdf_builder
+
+    pdf_builder.build_pdf(path, raw_spec=None, markdown=content, title=title, root=path.parent)
     return f"created PDF file {path.name}"
 
 

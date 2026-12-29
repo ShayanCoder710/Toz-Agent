@@ -88,6 +88,7 @@ SERVED_MIME = {
     ".mp4": "video/mp4",
     ".webm": "video/webm",
     ".mov": "video/quicktime",
+    ".pdf": "application/pdf",
 }
 
 
@@ -155,7 +156,7 @@ def save_generated_media(conversation_id, path, kind="image"):
     mime = SERVED_MIME.get(ext)
     if mime is None:
         return None
-    media_kind = kind if kind in ("image", "audio", "video") else mime.split("/", 1)[0]
+    media_kind = kind if kind in ("image", "audio", "video", "file") else mime.split("/", 1)[0]
     folder = Path(config.UPLOAD_DIR) / f"conv-{conversation_id}"
     folder.mkdir(parents=True, exist_ok=True)
     name = uuid.uuid4().hex + ext

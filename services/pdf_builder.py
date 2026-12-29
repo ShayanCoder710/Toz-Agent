@@ -417,8 +417,6 @@ def _image_flowable(block, content_width, content_height):
         width = height * float(natural_width) / float(natural_height)
     image = Image(path, width=width, height=height)
     image.hAlign = {"left": "LEFT", "center": "CENTER", "right": "RIGHT"}[block["align"]]
-    if block["caption"]:
-        return KeepTogether([image, Spacer(1, 4)])
     return image
 
 
@@ -486,10 +484,14 @@ def _render_blocks(blocks, spec, styles, rtl_right, ltr_left, ta_center, content
         elif kind == "page_break":
             story.append(PageBreak())
         elif kind == "image":
-            story.append(_image_flowable(block, content_width, content_height))
+            image = _image_flowable(block, content_width, content_height)
             if block["caption"]:
                 caption_style, _ = _style(styles["caption"], block["caption"], rtl_right, ltr_left, "_cap")
-                story.append(Paragraph(_markup(block["caption"]), caption_style))
+                story.append(
+                    KeepTogether([image, Spacer(1, 4), Paragraph(_markup(block["caption"]), caption_style)])
+                )
+            else:
+                story.append(image)
         elif kind == "table":
             header = block["header"]
             rows = block["rows"]
@@ -679,7 +681,7 @@ def build_pdf(path, raw_spec=None, markdown="", title="", root=None):
             if footer_rtl:
                 canvas.drawRightString(doc.pagesize[0] - doc.leftMargin, y, text)
             else:
-                canvas.drawLeftString(doc.leftMargin, y, text)
+                canvas.drawString(doc.leftMargin, y, text)
         canvas.restoreState()
 
     temp = path.with_name(path.name + ".tmp")

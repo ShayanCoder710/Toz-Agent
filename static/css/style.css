@@ -3323,3 +3323,45 @@ html[dir="ltr"] .sidebar.is-open {
     gap: 12px;
     margin-bottom: 22px;
 }
+
+.msg-file-card {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 100%;
+    margin: 4px 0 10px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    color: var(--text);
+    text-decoration: none;
+}
+
+.msg-file-card:hover {
+    border-color: var(--amber);
+    color: var(--text);
+}
+
+.msg-file-card > i {
+    font-size: 26px;
+    color: var(--amber);
+    flex: none;
+}
+
+.msg-file-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.msg-file-info strong {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.msg-file-info span {
+    font-size: 11px;
+    color: var(--muted);
+}
