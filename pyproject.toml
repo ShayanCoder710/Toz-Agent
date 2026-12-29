@@ -19,6 +19,13 @@ dependencies = [
     "reportlab",
     "arabic-reshaper",
     "python-bidi",
+    "Pillow>=10.0.0",
+    "diffusers>=0.25.0",
+    "transformers>=4.35.0",
+    "torch>=2.0.0",
+    "accelerate>=0.20.0",
+    "opencv-python>=4.8.0",
+    "numpy>=1.24.0",
 ]
 
 [project.scripts]

@@ -1,10 +1,12 @@
 import base64
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -195,7 +197,80 @@ def _image_ratio(data):
     return best
 
 
+_sd_pipe_cache = {}
+_pipe_lock = threading.Lock()
+
+
+def _sd_pipe(kind):
+    """Lazily load and cache a diffusers pipeline.
+
+    kind: "gen" -> StableDiffusionPipeline (text-to-image)
+          "inpaint" -> StableDiffusionInpaintPipeline (image editing)
+    """
+    with _pipe_lock:
+        if kind in _sd_pipe_cache:
+            return _sd_pipe_cache[kind]
+        import torch
+        from diffusers import (
+            StableDiffusionInpaintPipeline,
+            StableDiffusionPipeline,
+        )
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        dtype = torch.float16 if device == "cuda" else torch.float32
+        if kind == "inpaint":
+            cls, model_id = StableDiffusionInpaintPipeline, "runwayml/stable-diffusion-inpainting"
+        else:
+            cls, model_id = StableDiffusionPipeline, "runwayml/stable-diffusion-v1-5"
+        pipe = cls.from_pretrained(model_id, torch_dtype=dtype, use_safetensors=True).to(device)
+        _sd_pipe_cache[kind] = pipe
+        return pipe
+
+
+def _local_generate(prompt, size=""):
+    """Generate an image locally using Stable Diffusion + Pillow."""
+    import torch
+    from PIL import Image
+    pipe = _sd_pipe("gen")
+    w, h = _parse_size(size) if size else (512, 512)
+    # SD 1.5 native range
+    w, h = min(max(w, 512), 768), min(max(h, 512), 768)
+    with torch.no_grad():
+        img = pipe(prompt, width=w, height=h,
+                   num_inference_steps=20, guidance_scale=7.5).images[0]
+    # Use Pillow for precise final resize
+    target_w, target_h = _parse_size(size) if size else (w, h)
+    if img.size != (target_w, target_h):
+        img = img.resize((target_w, target_h), Image.LANCZOS)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _local_edit(image_bytes, prompt):
+    """Edit an image locally using Stable Diffusion Inpainting + Pillow."""
+    import torch
+    from PIL import Image
+    pipe = _sd_pipe("inpaint")
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    img = img.resize((512, 512), Image.LANCZOS)
+    mask = Image.new("L", (512, 512), 255)  # repaint entire image
+    with torch.no_grad():
+        result = pipe(prompt, image=img, mask_image=mask,
+                      num_inference_steps=20, guidance_scale=7.5).images[0]
+    buf = io.BytesIO()
+    result.save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def generate_image(settings, prompt, size="", model=""):
+    # Try local generation with diffusers first; fall back to server
+    local_error = None
+    try:
+        return _local_generate(prompt, size)
+    except ImportError:
+        local_error = "diffusers/torch not installed"
+    except Exception as exc:
+        local_error = str(exc)
     client = _client(settings)
     model_name = _pick_model(settings, model, config.IMAGE_MODEL, "image", "gpt-image-1")
     payload = {
@@ -226,7 +301,10 @@ def generate_image(settings, prompt, size="", model=""):
     try:
         return _svg_from_text(settings, prompt, size)
     except MediaError as fallback_error:
-        raise MediaError(f"{image_error}; {fallback_error}") from fallback_error
+        msg = f"{image_error}; {fallback_error}"
+        if local_error:
+            msg += f" (local: {local_error})"
+        raise MediaError(msg) from fallback_error
 
 
 def _multipart(fields, files):
@@ -247,6 +325,14 @@ def _multipart(fields, files):
 
 
 def edit_image(settings, prompt, image_bytes, filename, mime, size="", model=""):
+    # Try local inpainting with diffusers first; fall back to server
+    local_error = None
+    try:
+        return _local_edit(image_bytes, prompt)
+    except ImportError:
+        local_error = "diffusers/torch not installed"
+    except Exception as exc:
+        local_error = str(exc)
     client = _client(settings)
     model_name = _pick_model(settings, model, config.IMAGE_MODEL, "image", "gpt-image-1")
     if model_name.lower().startswith("agnes"):
@@ -266,7 +352,10 @@ def edit_image(settings, prompt, image_bytes, filename, mime, size="", model="")
             with client._open("/images/generations", payload) as response:
                 data = _read_json(response)
         except Exception as exc:
-            raise MediaError(str(exc)) from exc
+            msg = str(exc)
+            if local_error:
+                msg += f" (local: {local_error})"
+            raise MediaError(msg) from exc
         return _image_bytes(data)
     fields = {
         "model": model_name,
@@ -289,9 +378,15 @@ def edit_image(settings, prompt, image_bytes, filename, mime, size="", model="")
         with urllib.request.urlopen(request, timeout=client.timeout) as response:
             data = _read_json(response)
     except urllib.error.HTTPError as exc:
-        raise MediaError(ModelClient._read_error(exc)) from exc
+        msg = ModelClient._read_error(exc)
+        if local_error:
+            msg += f" (local: {local_error})"
+        raise MediaError(msg) from exc
     except (urllib.error.URLError, OSError) as exc:
-        raise MediaError(f"could not reach the server: {exc}") from exc
+        msg = f"could not reach the server: {exc}"
+        if local_error:
+            msg += f" (local: {local_error})"
+        raise MediaError(msg) from exc
     return _image_bytes(data)
 
 
