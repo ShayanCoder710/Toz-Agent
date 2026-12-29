@@ -56,6 +56,27 @@ const el = {
     factKind: $("#factKind"),
     factTitle: $("#factTitle"),
     factContent: $("#factContent"),
+    automationBtn: $("#automationBtn"),
+    automationDrawer: $("#automationDrawer"),
+    automationClose: $("#automationClose"),
+    schedulesList: $("#schedulesList"),
+    scheduleForm: $("#scheduleForm"),
+    scheduleTrigger: $("#scheduleTrigger"),
+    scheduleCron: $("#scheduleCron"),
+    scheduleCronField: $("#scheduleCronField"),
+    schedulePath: $("#schedulePath"),
+    schedulePathField: $("#schedulePathField"),
+    scheduleFilter: $("#scheduleFilter"),
+    scheduleFilterField: $("#scheduleFilterField"),
+    scheduleName: $("#scheduleName"),
+    schedulePrompt: $("#schedulePrompt"),
+    scheduleWorkspace: $("#scheduleWorkspace"),
+    jobsList: $("#jobsList"),
+    emailAddress: $("#emailAddress"),
+    emailPassword: $("#emailPassword"),
+    imapHost: $("#imapHost"),
+    imapPort: $("#imapPort"),
+    emailTestBtn: $("#emailTestBtn"),
     settingsBtn: $("#settingsBtn"),
     settingsDrawer: $("#settingsDrawer"),
     settingsClose: $("#settingsClose"),
@@ -1813,7 +1834,7 @@ async function selectFolder() {
 }
 
 function showDrawer(drawer, focusTarget) {
-    for (const item of [el.statsDrawer, el.factsDrawer, el.settingsDrawer, el.foldersDrawer]) {
+    for (const item of [el.statsDrawer, el.factsDrawer, el.automationDrawer, el.settingsDrawer, el.foldersDrawer]) {
         if (item === drawer) continue;
         item.classList.remove("is-open");
         item.setAttribute("aria-hidden", "true");
@@ -1825,7 +1846,7 @@ function showDrawer(drawer, focusTarget) {
 }
 
 function closeDrawers() {
-    for (const item of [el.statsDrawer, el.factsDrawer, el.settingsDrawer, el.foldersDrawer]) {
+    for (const item of [el.statsDrawer, el.factsDrawer, el.automationDrawer, el.settingsDrawer, el.foldersDrawer]) {
         item.classList.remove("is-open");
         item.setAttribute("aria-hidden", "true");
     }
@@ -2015,6 +2036,298 @@ async function addFact(event) {
         el.factContent.value = "";
         toast(tr("facts_added"), "success");
         await loadFacts();
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+const TRIGGER_KEYS = {
+    cron: "automation_trigger_cron",
+    file: "automation_trigger_file",
+    email: "automation_trigger_email",
+    webhook: "automation_trigger_webhook",
+};
+
+const JOB_STATUS_KEYS = {
+    queued: "automation_job_status_queued",
+    running: "automation_job_status_running",
+    done: "automation_job_status_done",
+    failed: "automation_job_status_failed",
+    cancelled: "automation_job_status_cancelled",
+    skipped: "automation_job_status_skipped",
+};
+
+const JOB_SOURCE_KEYS = {
+    cron: "automation_job_source_cron",
+    file: "automation_job_source_file",
+    email: "automation_job_source_email",
+    webhook: "automation_job_source_webhook",
+    manual: "automation_job_source_manual",
+};
+
+function formatWhen(value) {
+    if (!value) return "";
+    try {
+        return new Date(value).toLocaleString(LOCALE);
+    } catch {
+        return value;
+    }
+}
+
+function syncScheduleFields() {
+    const trigger = el.scheduleTrigger.value;
+    el.scheduleCronField.hidden = trigger !== "cron";
+    el.schedulePathField.hidden = trigger !== "file";
+    el.scheduleFilterField.hidden = trigger !== "email";
+}
+
+async function openAutomation() {
+    showDrawer(el.automationDrawer, el.automationClose);
+    syncScheduleFields();
+    await loadAutomation();
+}
+
+function closeAutomation() {
+    closeDrawers();
+    el.automationBtn.focus();
+}
+
+async function loadAutomation() {
+    try {
+        const [schedules, jobs] = await Promise.all([api("/api/schedules"), api("/api/jobs")]);
+        renderSchedules(schedules.schedules || []);
+        renderJobs(jobs.jobs || []);
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+function autoActionButton(action, labelKey, icon) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ghost-btn";
+    button.dataset.action = action;
+    const iconNode = document.createElement("i");
+    iconNode.className = `bi ${icon}`;
+    iconNode.setAttribute("aria-hidden", "true");
+    const span = document.createElement("span");
+    span.textContent = tr(labelKey);
+    button.append(iconNode, span);
+    return button;
+}
+
+function renderSchedules(rows) {
+    el.schedulesList.innerHTML = "";
+    if (!rows.length) {
+        const empty = document.createElement("p");
+        empty.className = "drawer-note";
+        empty.textContent = tr("automation_empty");
+        el.schedulesList.append(empty);
+        return;
+    }
+    for (const item of rows) {
+        const card = document.createElement("div");
+        card.className = "auto-card schedule-card";
+        card.dataset.id = String(item.id);
+        const head = document.createElement("div");
+        head.className = "auto-head";
+        const kind = document.createElement("span");
+        kind.className = "auto-kind";
+        kind.textContent = tr(TRIGGER_KEYS[item.trigger] || "automation_trigger_cron");
+        const title = document.createElement("strong");
+        title.className = "auto-title";
+        title.textContent = item.name;
+        const stateBadge = document.createElement("span");
+        stateBadge.className = "auto-state " + (item.enabled ? "is-on" : "is-off");
+        stateBadge.textContent = tr(item.enabled ? "automation_enabled" : "automation_disabled");
+        head.append(kind, title, stateBadge);
+        const meta = document.createElement("div");
+        meta.className = "auto-meta";
+        const config = item.config || {};
+        const detail = item.trigger === "cron" ? config.cron : item.trigger === "file" ? config.path : item.trigger === "email" ? config.filter : "";
+        const lines = [];
+        if (detail) lines.push(String(detail));
+        if (item.next_run_at) lines.push(tr("automation_next_run", { time: formatWhen(item.next_run_at) }));
+        if (item.last_run_at) lines.push(tr("automation_last_run", { time: formatWhen(item.last_run_at) }));
+        if (item.last_status) {
+            lines.push(tr("automation_last_status", { status: tr(JOB_STATUS_KEYS[item.last_status] || "automation_job_status_queued") }));
+        }
+        for (const text of lines) {
+            const line = document.createElement("span");
+            line.textContent = text;
+            meta.append(line);
+        }
+        if (item.trigger === "webhook" && item.token) {
+            const url = document.createElement("code");
+            url.className = "auto-webhook";
+            url.textContent = tr("automation_webhook_url", { url: `${window.location.origin}/api/triggers/${item.token}` });
+            meta.append(url);
+        }
+        const prompt = document.createElement("p");
+        prompt.className = "auto-prompt";
+        prompt.textContent = item.prompt;
+        card.append(head, meta, prompt);
+        if (item.last_error) {
+            const err = document.createElement("p");
+            err.className = "auto-error";
+            err.textContent = tr("automation_job_error", { error: item.last_error });
+            card.append(err);
+        }
+        const actions = document.createElement("div");
+        actions.className = "auto-actions";
+        actions.append(
+            autoActionButton("run", "automation_run_now", "bi-play-fill"),
+            autoActionButton(
+                "toggle",
+                item.enabled ? "automation_toggle_off" : "automation_toggle_on",
+                item.enabled ? "bi-pause-fill" : "bi-play-circle"
+            ),
+            autoActionButton("delete", "automation_delete", "bi-trash")
+        );
+        card.append(actions);
+        el.schedulesList.append(card);
+    }
+}
+
+function renderJobs(rows) {
+    el.jobsList.innerHTML = "";
+    if (!rows.length) {
+        const empty = document.createElement("p");
+        empty.className = "drawer-note";
+        empty.textContent = tr("automation_jobs_empty");
+        el.jobsList.append(empty);
+        return;
+    }
+    for (const job of rows) {
+        const card = document.createElement("div");
+        card.className = `auto-card job-card is-${job.status}`;
+        card.dataset.id = String(job.id);
+        card.dataset.conversation = job.conversation_id ? String(job.conversation_id) : "";
+        const head = document.createElement("div");
+        head.className = "auto-head";
+        const kind = document.createElement("span");
+        kind.className = "auto-kind";
+        kind.textContent = tr(JOB_SOURCE_KEYS[job.source] || "automation_job_source_manual");
+        const title = document.createElement("strong");
+        title.className = "auto-title";
+        title.textContent = job.name || tr("schedule_default_name");
+        const stateBadge = document.createElement("span");
+        stateBadge.className = "auto-state";
+        stateBadge.textContent = tr(JOB_STATUS_KEYS[job.status] || "automation_job_status_queued");
+        head.append(kind, title, stateBadge);
+        const meta = document.createElement("div");
+        meta.className = "auto-meta";
+        const line = document.createElement("span");
+        line.textContent = formatWhen(job.created_at);
+        meta.append(line);
+        card.append(head, meta);
+        if (job.error) {
+            const err = document.createElement("p");
+            err.className = "auto-error";
+            err.textContent = tr("automation_job_error", { error: job.error });
+            card.append(err);
+        } else if (job.result) {
+            const result = document.createElement("p");
+            result.className = "auto-prompt";
+            result.textContent = job.result;
+            card.append(result);
+        }
+        const actions = document.createElement("div");
+        actions.className = "auto-actions";
+        if (job.status === "queued" || job.status === "running") {
+            actions.append(autoActionButton("cancel", "automation_job_cancel", "bi-stop-fill"));
+        } else {
+            if (job.conversation_id) actions.append(autoActionButton("open", "automation_job_open", "bi-chat-dots"));
+            actions.append(autoActionButton("delete", "automation_job_delete", "bi-trash"));
+        }
+        card.append(actions);
+        el.jobsList.append(card);
+    }
+}
+
+async function addSchedule(event) {
+    event.preventDefault();
+    const trigger = el.scheduleTrigger.value;
+    const payload = {
+        trigger,
+        name: el.scheduleName.value.trim(),
+        prompt: el.schedulePrompt.value.trim(),
+        workspace: el.scheduleWorkspace.value.trim(),
+        cron: trigger === "cron" ? el.scheduleCron.value.trim() : "",
+        path: trigger === "file" ? el.schedulePath.value.trim() : "",
+        filter: trigger === "email" ? el.scheduleFilter.value.trim() : "",
+    };
+    if (!payload.prompt) {
+        toast(tr("schedule_need_prompt"), "warning");
+        el.schedulePrompt.focus();
+        return;
+    }
+    try {
+        await api("/api/schedules", { method: "POST", body: JSON.stringify(payload) });
+        el.scheduleName.value = "";
+        el.schedulePrompt.value = "";
+        toast(tr("automation_created"), "success");
+        await loadAutomation();
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+async function handleScheduleAction(event) {
+    const button = event.target.closest("button[data-action]");
+    if (!button) return;
+    const card = button.closest(".schedule-card");
+    if (!card) return;
+    const id = card.dataset.id;
+    const action = button.dataset.action;
+    if (action === "run") {
+        try {
+            await api(`/api/schedules/${id}/run`, { method: "POST" });
+            toast(tr("automation_started"), "success");
+            await loadAutomation();
+        } catch (err) {
+            toast(err.message, "error");
+        }
+    } else if (action === "toggle") {
+        const enabled = Boolean(card.querySelector(".auto-state.is-on"));
+        try {
+            await api(`/api/schedules/${id}`, {
+                method: "PUT",
+                body: JSON.stringify({ enabled: !enabled }),
+            });
+            await loadAutomation();
+        } catch (err) {
+            toast(err.message, "error");
+        }
+    } else if (action === "delete") {
+        if (!window.confirm(tr("automation_delete_confirm"))) return;
+        try {
+            await api(`/api/schedules/${id}`, { method: "DELETE" });
+            toast(tr("automation_deleted"), "success");
+            await loadAutomation();
+        } catch (err) {
+            toast(err.message, "error");
+        }
+    }
+}
+
+async function handleJobAction(event) {
+    const button = event.target.closest("button[data-action]");
+    if (!button) return;
+    const card = button.closest(".job-card");
+    if (!card) return;
+    const action = button.dataset.action;
+    if (action === "open") {
+        const id = Number(card.dataset.conversation);
+        if (!id) return;
+        closeDrawers();
+        openConversation(id);
+        return;
+    }
+    try {
+        if (action === "cancel") await api(`/api/jobs/${card.dataset.id}/cancel`, { method: "POST" });
+        else if (action === "delete") await api(`/api/jobs/${card.dataset.id}`, { method: "DELETE" });
+        await loadAutomation();
     } catch (err) {
         toast(err.message, "error");
     }
@@ -2242,6 +2555,10 @@ async function openSettings() {
         el.apiKey.value = data.api_key || "";
         el.modelName.value = data.model || "";
         el.workspacePath.value = data.workspace || "";
+        el.emailAddress.value = data.email_address || "";
+        el.emailPassword.value = data.email_password || "";
+        el.imapHost.value = data.imap_host || "";
+        el.imapPort.value = data.imap_port || 993;
         await loadProfiles();
         const active = state.profiles.find((item) => item.active);
         el.profileName.value = active ? active.name : "";
@@ -2281,12 +2598,20 @@ async function saveSettings(event) {
                 api_key: el.apiKey.value.trim(),
                 model: el.modelName.value.trim(),
                 workspace: el.workspacePath.value.trim(),
+                email_address: el.emailAddress.value.trim(),
+                email_password: el.emailPassword.value.trim(),
+                imap_host: el.imapHost.value.trim(),
+                imap_port: Number(el.imapPort.value.trim() || 993),
             }),
         });
         el.baseUrl.value = saved.base_url || "";
         el.apiKey.value = saved.api_key || "";
         el.modelName.value = saved.model || "";
         el.workspacePath.value = saved.workspace || "";
+        el.emailAddress.value = saved.email_address || "";
+        el.emailPassword.value = saved.email_password || "";
+        el.imapHost.value = saved.imap_host || "";
+        el.imapPort.value = saved.imap_port || 993;
         if (saved.effort) state.effort = saved.effort;
         syncUltra();
         state.defaultWorkspace = saved.workspace || "";
@@ -2308,6 +2633,27 @@ async function saveSettings(event) {
         toast(tr("settings_saved"), "success");
     } catch (err) {
         toast(err.message, "error");
+    }
+}
+
+async function testEmail() {
+    if (!el.emailTestBtn) return;
+    el.emailTestBtn.disabled = true;
+    try {
+        const data = await api("/api/email/test", {
+            method: "POST",
+            body: JSON.stringify({
+                email_address: el.emailAddress.value.trim(),
+                email_password: el.emailPassword.value.trim(),
+                imap_host: el.imapHost.value.trim(),
+                imap_port: Number(el.imapPort.value.trim() || 993),
+            }),
+        });
+        toast(tr("email_test_ok", { count: fa(data.messages ?? data.count ?? 0) }), "success");
+    } catch (err) {
+        toast(err.message, "error");
+    } finally {
+        el.emailTestBtn.disabled = false;
     }
 }
 
@@ -2457,6 +2803,28 @@ function connectSocket() {
         else state.conversations.unshift(conversation);
         state.conversations.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
         renderConversations();
+    });
+
+    socket.on("conversation_created", ({ conversation }) => {
+        if (!conversation) return;
+        const existing = state.conversations.find((c) => c.id === conversation.id);
+        if (existing) Object.assign(existing, conversation);
+        else state.conversations.unshift(conversation);
+        state.conversations.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+        renderConversations();
+        if (el.automationDrawer.classList.contains("is-open")) loadAutomation();
+    });
+
+    socket.on("jobs_updated", async ({ jobs }) => {
+        renderJobs(jobs || []);
+        if (el.automationDrawer.classList.contains("is-open")) {
+            try {
+                const data = await api("/api/schedules");
+                renderSchedules(data.schedules || []);
+            } catch {
+                return;
+            }
+        }
     });
 
     socket.on("stream_snapshot", handleStreamSnapshot);
@@ -2627,6 +2995,13 @@ function bindEvents() {
     if (el.factsBtn) el.factsBtn.addEventListener("click", openFacts);
     if (el.factsClose) el.factsClose.addEventListener("click", closeFacts);
     if (el.factsForm) el.factsForm.addEventListener("submit", addFact);
+    if (el.automationBtn) el.automationBtn.addEventListener("click", openAutomation);
+    if (el.automationClose) el.automationClose.addEventListener("click", closeAutomation);
+    if (el.scheduleTrigger) el.scheduleTrigger.addEventListener("change", syncScheduleFields);
+    if (el.scheduleForm) el.scheduleForm.addEventListener("submit", addSchedule);
+    if (el.schedulesList) el.schedulesList.addEventListener("click", handleScheduleAction);
+    if (el.jobsList) el.jobsList.addEventListener("click", handleJobAction);
+    if (el.emailTestBtn) el.emailTestBtn.addEventListener("click", testEmail);
     if (el.factsList) {
         el.factsList.addEventListener("click", (event) => {
             const button = event.target.closest("button[data-action]");
@@ -2661,6 +3036,7 @@ function bindEvents() {
             if (
                 el.statsDrawer.classList.contains("is-open") ||
                 el.factsDrawer.classList.contains("is-open") ||
+                el.automationDrawer.classList.contains("is-open") ||
                 el.settingsDrawer.classList.contains("is-open") ||
                 el.foldersDrawer.classList.contains("is-open")
             ) closeDrawers();

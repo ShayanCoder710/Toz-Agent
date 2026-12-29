@@ -4,6 +4,21 @@ import shutil
 import subprocess
 import sys
 
+UNICODE = "utf" in ((sys.stdout.encoding or "").lower())
+COLOR = sys.stdout.isatty() and os.name != "nt" and os.environ.get("NO_COLOR") is None
+SYMBOLS = {"ok": "✓", "missing": "✗", "optional": "○"} if UNICODE else {"ok": "ok", "missing": "!!", "optional": "--"}
+COLORS = {"ok": "\033[32m", "missing": "\033[31m", "optional": "\033[33m"}
+BOLD = "\033[1m"
+DIM = "\033[2m"
+RESET = "\033[0m"
+ROWS = []
+
+
+def paint(text, code):
+    if not COLOR:
+        return text
+    return f"{code}{text}{RESET}"
+
 
 def run(cmd, env=None):
     try:
@@ -17,27 +32,41 @@ def run(cmd, env=None):
     return (proc.stdout or proc.stderr or "").strip()
 
 
-def line(label, status, detail=""):
-    text = f"{label:<16} {status}"
+def section(title):
+    print("")
+    print(paint(title, BOLD))
+
+
+def record(label, status, detail=""):
+    ROWS.append((status, label, detail))
+    symbol = SYMBOLS[status]
+    plain_symbol = symbol.ljust(1 if UNICODE else 2)
+    head = paint(plain_symbol, COLORS[status])
+    text = f"  {head} {label:<18}"
     if detail:
-        text += f" ({detail})"
-    print(text)
+        text += "  " + paint(detail, DIM)
+    print(text.rstrip())
 
 
 def ok(label, detail=""):
-    line(label, "ok", detail)
+    record(label, "ok", detail)
 
 
 def missing(label, detail=""):
-    line(label, "missing", detail)
+    record(label, "missing", detail)
+
+
+def optional(label, detail=""):
+    record(label, "optional", detail)
 
 
 def check_python():
+    section("Runtime")
     version = ".".join(str(part) for part in sys.version_info[:3])
     ok("Python", version)
     modules = [
         "flask",
-        "flask_socketio", 
+        "flask_socketio",
         "flask_sqlalchemy",
         "docx",
         "pptx",
@@ -50,13 +79,10 @@ def check_python():
     for name in modules:
         try:
             importlib.import_module(name)
-        except ImportError:
-            absent.append(name)
-        except Exception as e:
-            print(f"Warning: Failed to import {name}: {e}")
+        except Exception:
             absent.append(name)
     if absent:
-        missing("Python packages", "missing: " + ", ".join(absent) + "; run: toz update")
+        missing("Python packages", "missing: " + ", ".join(absent) + " - run: toz update")
     else:
         ok("Python packages")
 
@@ -94,6 +120,7 @@ def node_env():
 
 
 def check_node():
+    section("Browser")
     node = shutil.which("node")
     if not node:
         missing("Node.js", "the browser tool needs node")
@@ -162,6 +189,7 @@ def system_browser():
 
 
 def check_speech():
+    section("Speech and media")
     engines = []
     if os.name == "nt":
         powershell = shutil.which("powershell") or shutil.which("pwsh")
@@ -179,18 +207,38 @@ def check_speech():
     if shutil.which("ffmpeg"):
         ok("ffmpeg", "converts speech to mp3")
     else:
-        line("ffmpeg", "optional", "speech stays as wav")
+        optional("ffmpeg", "speech stays as wav")
+
+
+def summary():
+    counts = {"ok": 0, "missing": 0, "optional": 0}
+    for status, _, _ in ROWS:
+        counts[status] += 1
+    rule = "─" * 10 if UNICODE else "-" * 10
+    print("")
+    print(paint(rule, DIM))
+    text = f"{counts['ok']} ok, {counts['missing']} missing, {counts['optional']} optional"
+    print(paint(text, BOLD))
+    issues = [(label, detail) for status, label, detail in ROWS if status == "missing"]
+    if issues:
+        print("")
+        print("Needs attention:")
+        for label, detail in issues:
+            suffix = f" - {detail}" if detail else ""
+            print(f"  {paint(SYMBOLS['missing'], COLORS['missing'])} {label}{suffix}")
 
 
 def main():
-    print("Toz doctor")
-    print("")
+    ROWS.clear()
+    print(paint("Toz doctor", BOLD))
     check_python()
     check_git()
     check_shell()
     check_node()
     check_speech()
+    summary()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
