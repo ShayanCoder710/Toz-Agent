@@ -9,7 +9,16 @@ if (-not (Test-Path (Join-Path $dir ".git")) -or -not (Test-Path $python)) {
     exit 1
 }
 
-git -C $dir pull --ff-only
+git -C $dir fetch origin
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Could not reach the repository."
+    exit 1
+}
+git -C $dir reset --hard origin/main
+if ($LASTEXITCODE -ne 0) {
+    Write-Host "Could not update the repository."
+    exit 1
+}
 Set-Location $dir
 
 & $python -m pip install --upgrade pip

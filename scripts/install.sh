@@ -15,7 +15,11 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 if [ -d "$DIR/.git" ]; then
-    git -C "$DIR" pull --ff-only || echo "Warning: could not update the repository. Continuing with the current files."
+    if git -C "$DIR" fetch origin; then
+        git -C "$DIR" reset --hard origin/main || echo "Warning: could not update the repository. Continuing with the current files."
+    else
+        echo "Warning: could not reach the repository. Continuing with the current files."
+    fi
     if [ -x "$DIR/.venv/bin/python" ] && [ -f "$DIR/scripts/update.sh" ]; then
         exec bash "$DIR/scripts/update.sh"
     fi

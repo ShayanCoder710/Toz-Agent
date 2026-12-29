@@ -9,7 +9,8 @@ if [ ! -d "$DIR/.git" ] || [ ! -x "$DIR/.venv/bin/python" ]; then
     exit 1
 fi
 
-git -C "$DIR" pull --ff-only
+git -C "$DIR" fetch origin
+git -C "$DIR" reset --hard origin/main
 cd "$DIR"
 
 .venv/bin/python -m pip install --upgrade pip || .venv/bin/python -m pip install --index-url https://pypi.org/simple --upgrade pip

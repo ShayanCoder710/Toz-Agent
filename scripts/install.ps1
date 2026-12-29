@@ -19,7 +19,13 @@ if (-not $python) {
 }
 
 if (Test-Path (Join-Path $dir ".git")) {
-    try { git -C "$dir" pull --ff-only } catch { Write-Host "Warning: could not update the repository. Continuing with the current files." }
+    git -C "$dir" fetch origin
+    if ($LASTEXITCODE -eq 0) {
+        git -C "$dir" reset --hard origin/main
+        if ($LASTEXITCODE -ne 0) { Write-Host "Warning: could not update the repository. Continuing with the current files." }
+    } else {
+        Write-Host "Warning: could not reach the repository. Continuing with the current files."
+    }
     $installedPython = Join-Path $dir ".venv\Scripts\python.exe"
     $updateScript = Join-Path $dir "scripts\update.ps1"
     if ((Test-Path $installedPython) -and (Test-Path $updateScript)) {
