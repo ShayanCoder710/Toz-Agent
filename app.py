@@ -748,11 +748,7 @@ def list_facts():
 def add_fact():
     payload = request.get_json(silent=True) or {}
     try:
-        fact_id = facts.add_fact(
-            payload.get("kind") or "memory",
-            payload.get("content") or "",
-            payload.get("title") or "",
-        )
+        fact_id = facts.add_fact("memory", payload.get("content") or "")
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"fact": facts.get_fact(fact_id)}), 201
@@ -761,10 +757,9 @@ def add_fact():
 @settings_bp.put("/api/facts/<int:fact_id>")
 def update_fact(fact_id):
     payload = request.get_json(silent=True) or {}
-    title = payload.get("title") if "title" in payload else None
     content = payload.get("content") if "content" in payload else None
     try:
-        facts.update_fact(fact_id, content=content, title=title)
+        facts.update_fact(fact_id, content=content)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"fact": facts.get_fact(fact_id)})

@@ -145,39 +145,42 @@ def cmd_memory(arg, ctx):
 def cmd_facts(arg, ctx):
     t = ctx["t"]
     text = (arg or "").strip()
-    parts = text.split(None, 2)
-    action = parts[0].lower() if parts else "list"
+    if text:
+        bits = text.split(None, 1)
+        action = bits[0].lower()
+        rest = bits[1].strip() if len(bits) > 1 else ""
+    else:
+        action = "list"
+        rest = ""
     try:
         if action in ("add", "new"):
-            if len(parts) < 3:
+            if not rest:
                 return t("cmd_facts_usage")
-            kind = parts[1].lower()
-            content = parts[2]
-            title = ""
-            if kind in ("lesson", "lessons", "skill"):
-                title = " ".join(content.split()[:5])[:60]
-            fact_id = facts.add_fact(kind, content, title)
+            fact_id = facts.add_fact("memory", rest)
             return t("cmd_facts_added", id=fact_id)
         if action in ("edit", "update"):
-            if len(parts) < 3 or not parts[1].isdigit():
+            parts = rest.split(None, 1)
+            if len(parts) < 2 or not parts[0].isdigit():
                 return t("cmd_facts_usage")
-            facts.update_fact(int(parts[1]), content=parts[2])
-            return t("cmd_facts_updated", id=parts[1])
+            facts.update_fact(int(parts[0]), content=parts[1])
+            return t("cmd_facts_updated", id=parts[0])
         if action in ("delete", "remove", "del"):
-            if len(parts) < 2 or not parts[1].isdigit():
+            parts = rest.split(None, 1)
+            if not parts or not parts[0].isdigit():
                 return t("cmd_facts_usage")
-            facts.delete_fact(int(parts[1]))
-            return t("cmd_facts_deleted", id=parts[1])
+            facts.delete_fact(int(parts[0]))
+            return t("cmd_facts_deleted", id=parts[0])
         if action == "search":
-            query = text[len(parts[0]) :].strip()
+            query = rest
+            if not query:
+                return t("cmd_facts_usage")
             rows = facts.search_facts(query, limit=8)
             if not rows:
                 return t("cmd_facts_search_empty")
             lines = [t("cmd_facts_search_title", query=query)]
             for row in rows:
                 snippet = " ".join(str(row["content"]).split())[:200]
-                title = f" ({row['title']})" if row["title"] else ""
-                lines.append(f"  #{row['id']} [{row['kind']}{title}] {snippet}")
+                lines.append(f"  #{row['id']} {snippet}")
             return "\n".join(lines)
         if action not in ("list", "show"):
             return t("cmd_facts_usage")
@@ -189,8 +192,7 @@ def cmd_facts(arg, ctx):
             snippet = " ".join(str(row["content"]).split())
             if len(snippet) > 220:
                 snippet = snippet[:220] + "..."
-            title = f" ({row['title']})" if row["title"] else ""
-            lines.append(f"  #{row['id']} [{row['kind']}{title}] {snippet}")
+            lines.append(f"  #{row['id']} {snippet}")
         lines.append("")
         lines.append(t("cmd_facts_foot"))
         return "\n".join(lines)

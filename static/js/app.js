@@ -53,8 +53,6 @@ const el = {
     factsClose: $("#factsClose"),
     factsList: $("#factsList"),
     factsForm: $("#factsForm"),
-    factKind: $("#factKind"),
-    factTitle: $("#factTitle"),
     factContent: $("#factContent"),
     automationBtn: $("#automationBtn"),
     automationDrawer: $("#automationDrawer"),
@@ -1908,12 +1906,6 @@ function closeStats() {
     el.statsBtn.focus();
 }
 
-const FACT_KIND_KEYS = {
-    user: "facts_kind_user",
-    memory: "facts_kind_memory",
-    lesson: "facts_kind_lesson",
-};
-
 async function openFacts() {
     showDrawer(el.factsDrawer, el.factsClose);
     await loadFacts();
@@ -1937,18 +1929,6 @@ function renderFacts(rows) {
         const card = document.createElement("div");
         card.className = "fact-card";
         card.dataset.id = String(fact.id);
-        const head = document.createElement("div");
-        head.className = "fact-head";
-        const kind = document.createElement("span");
-        kind.className = "fact-kind";
-        kind.textContent = tr(FACT_KIND_KEYS[fact.kind] || "facts_kind_memory");
-        head.append(kind);
-        if (fact.title) {
-            const title = document.createElement("strong");
-            title.className = "fact-title";
-            title.textContent = fact.title;
-            head.append(title);
-        }
         const body = document.createElement("p");
         body.className = "fact-content";
         body.textContent = fact.content;
@@ -1962,7 +1942,7 @@ function renderFacts(rows) {
             button.textContent = tr(label);
             actions.append(button);
         }
-        card.append(head, body, actions);
+        card.append(body, actions);
         el.factsList.append(card);
     }
 }
@@ -1980,18 +1960,12 @@ function startEditFact(card) {
     if (card.querySelector(".fact-edit")) return;
     const body = card.querySelector(".fact-content");
     const actions = card.querySelector(".fact-actions");
-    const titleInput = document.createElement("input");
-    titleInput.type = "text";
-    titleInput.className = "fact-edit-title";
-    titleInput.maxLength = 120;
-    titleInput.placeholder = tr("facts_title_ph");
-    titleInput.value = card.querySelector(".fact-title")?.textContent || "";
     const editor = document.createElement("textarea");
     editor.className = "fact-edit";
     editor.rows = 3;
     editor.maxLength = 1500;
     editor.value = body.textContent;
-    body.replaceWith(titleInput, editor);
+    body.replaceWith(editor);
     actions.innerHTML = "";
     for (const [action, label] of [["save", "facts_save"], ["cancel", "facts_cancel"]]) {
         const button = document.createElement("button");
@@ -2007,7 +1981,6 @@ function startEditFact(card) {
 async function saveFact(card) {
     const id = card.dataset.id;
     const content = card.querySelector(".fact-edit")?.value.trim() || "";
-    const title = card.querySelector(".fact-edit-title")?.value.trim() || "";
     if (!content) {
         toast(tr("facts_need_content"), "warning");
         return;
@@ -2015,7 +1988,7 @@ async function saveFact(card) {
     try {
         await api(`/api/facts/${id}`, {
             method: "PUT",
-            body: JSON.stringify({ title, content }),
+            body: JSON.stringify({ content }),
         });
         toast(tr("facts_saved"), "success");
         await loadFacts();
@@ -2045,13 +2018,8 @@ async function addFact(event) {
     try {
         await api("/api/facts", {
             method: "POST",
-            body: JSON.stringify({
-                kind: el.factKind.value,
-                title: el.factTitle.value.trim(),
-                content,
-            }),
+            body: JSON.stringify({ content }),
         });
-        el.factTitle.value = "";
         el.factContent.value = "";
         toast(tr("facts_added"), "success");
         await loadFacts();

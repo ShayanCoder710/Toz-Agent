@@ -220,18 +220,6 @@
             <form class="facts-form" id="factsForm" novalidate>
                 <p class="section-label">{{ t('facts_add_title') }}</p>
                 <div class="field">
-                    <label for="factKind">{{ t('facts_kind') }}</label>
-                    <select id="factKind" name="kind">
-                        <option value="user">{{ t('facts_kind_user') }}</option>
-                        <option value="memory">{{ t('facts_kind_memory') }}</option>
-                        <option value="lesson">{{ t('facts_kind_lesson') }}</option>
-                    </select>
-                </div>
-                <div class="field">
-                    <label for="factTitle">{{ t('facts_title_label') }}</label>
-                    <input id="factTitle" name="title" type="text" maxlength="120" autocomplete="off" placeholder="{{ t('facts_title_ph') }}">
-                </div>
-                <div class="field">
                     <label for="factContent">{{ t('facts_content') }}</label>
                     <textarea id="factContent" name="content" rows="3" maxlength="1500" placeholder="{{ t('facts_content_ph') }}"></textarea>
                 </div>
