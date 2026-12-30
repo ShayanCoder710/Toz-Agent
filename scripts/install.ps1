@@ -74,6 +74,17 @@ if ($LASTEXITCODE -ne 0) {
     & ".\.venv\Scripts\python.exe" -m pip install --index-url https://pypi.org/simple -r requirements.txt
 }
 
+# Optional local image stack (Stable Diffusion). Off by default: the agent
+# uses the server's image model, so no heavy AI libraries are needed.
+# Enable with: $env:TOZ_WITH_IMAGE="1"; irm ... | iex
+if ($env:TOZ_WITH_IMAGE -eq "1") {
+    Write-Host "Installing the optional local image stack..."
+    & ".\.venv\Scripts\python.exe" -m pip install -r requirements-image.txt
+    if ($LASTEXITCODE -ne 0) {
+        & ".\.venv\Scripts\python.exe" -m pip install --index-url https://pypi.org/simple -r requirements-image.txt
+    }
+}
+
 $bin = Join-Path $env:USERPROFILE "bin"
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
 $cmdPath = Join-Path $bin "toz.cmd"

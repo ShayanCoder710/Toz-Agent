@@ -86,6 +86,28 @@ This installs the `toz` command with these subcommands:
 
 With a pip install, chat history, settings, uploads and memory are kept in `~/.toz` (`%USERPROFILE%\.toz` on Windows), not in the repository. Set `TOZ_DATA_DIR` to use another folder. The app still needs `git` for `toz update`, Node.js for the browser tool and `ffmpeg`/`espeak-ng` for local speech if you want those tools.
 
+## Optional local image stack
+
+Toz uses the image model of your configured server to generate and edit images; the default install pulls no heavy AI libraries. If you also want to generate or edit images locally (when the server has no image model), install the optional stack:
+
+```bash
+# in your venv
+pip install "toz-agent[image]"          # or: pip install -r requirements-image.txt
+```
+
+On Linux prefer the CPU-only torch build to avoid the multi-GB CUDA download:
+
+```bash
+pip install --index-url https://download.pytorch.org/whl/cpu torch
+pip install "toz-agent[image]"
+```
+
+The one-command installer does the same with `TOZ_WITH_IMAGE=1`:
+
+```bash
+TOZ_WITH_IMAGE=1 curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.sh | bash
+```
+
 ## Update
 
 After a one-command install, on Linux or macOS (on Windows use `toz` in cmd) run:

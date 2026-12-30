@@ -80,6 +80,28 @@ toz
 
 در نصب با pip، گفتگوها، تنظیمات، فایل‌های فرستاده‌شده و حافظه در `~/.toz` (در ویندوز `%USERPROFILE%\.toz`) می‌مانند، نه در مخزن. با متغیر `TOZ_DATA_DIR` می‌توانی پوشهٔ دیگری بدهی. ابزار مرورگر به Node.js و موتور صدای محلی به `ffmpeg`/`espeak-ng` نیاز دارد.
 
+## استک تصویر محلی (اختیاری)
+
+توز برای ساخت و ادیت تصویر از مدل تصویر سرور تنظیم‌شده استفاده می‌کند؛ نصب پیش‌فرض هیچ کتابخانهٔ سنگین هوش مصنوعی نمی‌کشد. اگر بخواهی تصویر را محلی بسازی (وقتی سرور مدل تصویر ندارد)، استک اختیاری را نصب کن:
+
+```bash
+# در محیط مجازی
+pip install "toz-agent[image]"          # یا: pip install -r requirements-image.txt
+```
+
+روی لینوکس بهتر است نسخهٔ CPU-only پایتون `torch` را نصب کنی تا دانلود چند گیبِی CUDA نشود:
+
+```bash
+pip install --index-url https://download.pytorch.org/whl/cpu torch
+pip install "toz-agent[image]"
+```
+
+دستور نصب یک‌خطی هم همین کار را با `TOZ_WITH_IMAGE=1` انجام می‌دهد:
+
+```bash
+TOZ_WITH_IMAGE=1 curl -fsSL https://raw.githubusercontent.com/ShayanCoder710/Toz-Agent/main/scripts/install.sh | bash
+```
+
 ## به‌روزرسانی
 
 پس از نصب، در لینوکس یا macOS (در ویندوز `toz` در cmd) کافی است بزنی:

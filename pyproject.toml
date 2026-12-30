@@ -19,6 +19,12 @@ dependencies = [
     "reportlab",
     "arabic-reshaper",
     "python-bidi",
+]
+
+# Optional local image stack: generate/edit images with Stable Diffusion
+# when the server has no image model. Not needed for the default install.
+[project.optional-dependencies]
+image = [
     "Pillow>=10.0.0",
     "diffusers>=0.25.0",
     "transformers>=4.35.0",

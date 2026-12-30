@@ -1,0 +1,22 @@
+# Optional: local image generation/editing with Stable Diffusion.
+#
+# The default Toz install uses the server's image model (fast, no big
+# downloads). Install this file ONLY if you want to generate or edit
+# images locally when the server has no image model:
+#
+#   .venv/bin/python -m pip install -r requirements-image.txt
+#
+# On Linux, prefer the CPU-only torch build to avoid the multi-GB CUDA
+# download:
+#
+#   .venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
+#   .venv/bin/python -m pip install -r requirements-image.txt
+#
+# On Linux you can also use the installer with the TOZ_WITH_IMAGE=1
+# environment variable, which installs this file automatically.
+
+Pillow>=10.0.0
+diffusers>=0.25.0
+transformers>=4.35.0
+torch>=2.0.0
+accelerate>=0.20.0

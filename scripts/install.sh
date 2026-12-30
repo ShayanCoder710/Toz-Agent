@@ -56,6 +56,21 @@ if ! .venv/bin/python -m pip install -r requirements.txt; then
     .venv/bin/python -m pip install --index-url https://pypi.org/simple -r requirements.txt
 fi
 
+# Optional local image stack (Stable Diffusion). Off by default: the agent
+# uses the server's image model, so no heavy AI libraries are needed.
+# Enable with: TOZ_WITH_IMAGE=1 curl -fsSL ... | bash
+if [ "${TOZ_WITH_IMAGE:-0}" = "1" ]; then
+    echo "Installing the optional local image stack..."
+    if [ "$OS" = "Linux" ]; then
+        # CPU-only torch to avoid the multi-GB CUDA download
+        .venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu torch \
+            || .venv/bin/python -m pip install torch
+    fi
+    if ! .venv/bin/python -m pip install -r requirements-image.txt; then
+        .venv/bin/python -m pip install --index-url https://pypi.org/simple -r requirements-image.txt
+    fi
+fi
+
 chmod +x launcher.py scripts/*.sh 2>/dev/null || {
     echo "Warning: Could not set executable permissions on some files"
     chmod +x launcher.py || echo "Warning: Could not set executable permission on launcher.py"
