@@ -18,6 +18,8 @@ const el = {
     messages: $("#messages"),
     emptyState: $("#emptyState"),
     composer: $("#composer"),
+    knight: $("#knight"),
+    knightSprite: $("#knightSprite"),
     queuePanel: $("#queuePanel"),
     queueCount: $("#queueCount"),
     queueList: $("#queueList"),
@@ -828,6 +830,101 @@ function updateSendState() {
 function autoGrow() {
     el.input.style.height = "auto";
     el.input.style.height = Math.min(el.input.scrollHeight, 190) + "px";
+}
+
+const KNIGHT_FRAMES = ["front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left", "iso"];
+const KNIGHT_WALK = {
+    right: ["right", "front-right"],
+    left: ["left", "front-left"],
+};
+const knight = {
+    root: null,
+    img: null,
+    frames: {},
+    frame: "",
+    mode: "",
+    x: 34,
+    dir: 1,
+    width: 40,
+    pause: 1.2,
+    clock: 0,
+    step: 0,
+    last: 0,
+};
+
+function setKnightFrame(name) {
+    if (knight.frame === name || !knight.img) return;
+    knight.frame = name;
+    knight.img.src = knight.frames[name] || knight.frames.front || "";
+}
+
+function setKnightMode(mode) {
+    if (knight.mode === mode || !knight.root) return;
+    knight.mode = mode;
+    knight.root.classList.toggle("is-idle", mode === "idle");
+    knight.root.classList.toggle("is-walk", mode === "walk");
+    knight.root.classList.toggle("is-work", mode === "work");
+    if (mode === "work") setKnightFrame("iso");
+    else if (mode === "idle") setKnightFrame("front");
+}
+
+function knightTick(now) {
+    if (!knight.root) return;
+    const dt = Math.min(0.05, Math.max(0, (now - knight.last) / 1000));
+    knight.last = now;
+    if (state.activeId && state.running.has(state.activeId)) {
+        setKnightMode("work");
+    } else if (knight.pause > 0) {
+        knight.pause -= dt;
+        setKnightMode("idle");
+    } else {
+        const box = el.composer.querySelector(".composer-box");
+        const max = Math.max(24, (box ? box.clientWidth : 0) - knight.width - 8);
+        knight.x += knight.dir * 46 * dt;
+        if (knight.x >= max) {
+            knight.x = max;
+            knight.dir = -1;
+            knight.pause = 2 + Math.random() * 2.5;
+        } else if (knight.x <= 8) {
+            knight.x = 8;
+            knight.dir = 1;
+            knight.pause = 1.2 + Math.random() * 2;
+        }
+        setKnightMode("walk");
+        const cycle = KNIGHT_WALK[knight.dir > 0 ? "right" : "left"];
+        knight.clock += dt;
+        if (knight.clock >= 0.22) {
+            knight.clock = 0;
+            knight.step = (knight.step + 1) % cycle.length;
+            setKnightFrame(cycle[knight.step]);
+        }
+    }
+    knight.root.style.left = knight.x.toFixed(1) + "px";
+    requestAnimationFrame(knightTick);
+}
+
+function initKnight() {
+    knight.root = el.knight;
+    knight.img = el.knightSprite;
+    if (!knight.root || !knight.img) return;
+    for (const name of KNIGHT_FRAMES) {
+        const img = new Image();
+        img.src = new URL(`../images/knight/${name}.png`, import.meta.url).href;
+        knight.frames[name] = img.src;
+    }
+    knight.frame = "front";
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced) {
+        setKnightMode("idle");
+        knight.root.style.left = knight.x + "px";
+        return;
+    }
+    setKnightMode("idle");
+    knight.root.style.left = knight.x + "px";
+    requestAnimationFrame((now) => {
+        knight.last = now;
+        requestAnimationFrame(knightTick);
+    });
 }
 
 const MAX_ATTACHMENTS = 4;
@@ -2686,6 +2783,7 @@ function init() {
     }
     bindEvents();
     syncUltra();
+    initKnight();
     connectSocket();
     loadConversations().then(() => {
         const saved = savedActiveConversation();

@@ -671,6 +671,7 @@ html[dir="ltr"] .empty-greeting {
 }
 
 .composer-box {
+    position: relative;
     display: flex;
     align-items: flex-end;
     gap: 8px;
@@ -679,6 +680,119 @@ html[dir="ltr"] .empty-greeting {
     border: 1px solid var(--line-strong);
     border-radius: 12px;
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.knight {
+    position: absolute;
+    bottom: calc(100% - 2px);
+    left: 0;
+    z-index: 4;
+    width: 0;
+    height: 56px;
+    pointer-events: none;
+    user-select: none;
+}
+
+.knight-sprite {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 56px;
+    width: auto;
+    transform: translateX(-50%);
+    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.45));
+    animation: knight-breathe 3.2s ease-in-out infinite;
+}
+
+.knight.is-walk .knight-sprite {
+    animation: none;
+}
+
+.knight.is-work .knight-sprite {
+    animation: knight-work 0.55s ease-in-out infinite;
+}
+
+.knight-dots {
+    position: absolute;
+    left: 14px;
+    bottom: 50px;
+    display: none;
+    align-items: center;
+    gap: 3px;
+    padding: 5px 8px;
+    border-radius: 9px 9px 9px 2px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+}
+
+.knight.is-work .knight-dots {
+    display: inline-flex;
+}
+
+.knight-dots i {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--muted);
+    animation: knight-dot 0.9s ease-in-out infinite;
+}
+
+.knight-dots i:nth-child(2) {
+    animation-delay: 0.15s;
+}
+
+.knight-dots i:nth-child(3) {
+    animation-delay: 0.3s;
+}
+
+@keyframes knight-breathe {
+    0%, 100% {
+        transform: translate(-50%, 0);
+    }
+    50% {
+        transform: translate(-50%, -2.5px);
+    }
+}
+
+@keyframes knight-work {
+    0%, 100% {
+        transform: translate(-50%, 0) scaleY(1);
+    }
+    35% {
+        transform: translate(-50%, -9px) scaleY(1.03);
+    }
+    60% {
+        transform: translate(-50%, 0) scaleY(0.94);
+    }
+}
+
+@keyframes knight-dot {
+    0%, 100% {
+        opacity: 0.35;
+        transform: translateY(0);
+    }
+    50% {
+        opacity: 1;
+        transform: translateY(-2px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .knight-sprite,
+    .knight-dots i {
+        animation: none !important;
+    }
+}
+
+@media (max-width: 640px) {
+    .knight,
+    .knight-sprite {
+        height: 46px;
+    }
+
+    .knight-dots {
+        bottom: 40px;
+    }
 }
 
 .composer-box:focus-within {
