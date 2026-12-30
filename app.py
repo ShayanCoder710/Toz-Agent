@@ -2283,6 +2283,7 @@ def run_job(job_id):
             "save_todos": save_todos,
             "save_media": save_media,
             "is_cancelled": cancel_event.is_set,
+            "schedule": schedule_tool,
         }
         run_agent(settings, [{"role": "user", "content": prompt_text}], language, emit_noop, usage, hooks)
         full = "".join(pieces).strip() or translate(language, "model_error")
