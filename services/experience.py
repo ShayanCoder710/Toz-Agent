@@ -30,6 +30,8 @@ def save_lesson(name, content):
     content = str(content or "").strip()
     if len(content) < config.LESSON_MIN_CHARS:
         raise ValueError(f"content is too short (at least {config.LESSON_MIN_CHARS} characters)")
+    if facts.looks_trivial_note(content):
+        raise ValueError("this lesson is too obvious to save")
     if len(content) > 1500:
         content = content[:1500].rstrip()
     existing = next(

@@ -45,6 +45,10 @@ def manage_memory(target, action, content="", old_text=""):
     if action == "add":
         if not content:
             raise ValueError("content is required for add")
+        if kind == "user" and facts.looks_like_self_description(content):
+            raise ValueError("content does not describe the user")
+        if kind == "memory" and facts.looks_trivial_note(content):
+            raise ValueError("content is too obvious to save")
         if any(content.lower() in str(row["content"]).lower() for row in rows):
             return f"{label} already has this note"
         facts.add_fact(kind, content)
@@ -57,6 +61,10 @@ def manage_memory(target, action, content="", old_text=""):
         if found is None:
             raise ValueError("old_text was not found in " + label)
         updated = str(found["content"]).replace(old_text, content, 1)
+        if kind == "user" and facts.looks_like_self_description(updated):
+            raise ValueError("content does not describe the user")
+        if kind == "memory" and facts.looks_trivial_note(updated):
+            raise ValueError("content is too obvious to save")
         facts.update_fact(found["id"], content=updated)
     elif action == "remove":
         needle = old_text or content

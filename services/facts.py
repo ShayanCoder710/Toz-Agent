@@ -36,6 +36,71 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS facts (
     created_at VARCHAR(40) NOT NULL,
     updated_at VARCHAR(40) NOT NULL
 )"""
+TOOL_NAMES = (
+    "run_command",
+    "read_file",
+    "write_file",
+    "edit_file",
+    "list_directory",
+    "find_files",
+    "search_files",
+    "fetch_url",
+    "web_search",
+    "view_image",
+    "todo",
+    "clarify",
+    "memory",
+    "lesson",
+    "recall",
+    "schedule",
+    "skill",
+    "browser",
+    "generate_image",
+    "edit_image",
+    "generate_speech",
+    "generate_video",
+    "create_pdf",
+    "create_document",
+    "read_document",
+    "edit_document",
+)
+TOOL_PATTERN = "|".join(re.escape(name) for name in TOOL_NAMES)
+SELF_DESCRIPTION_RE = re.compile(
+    r"\b(?:agent|assistant|toz)\s+(?:environment\s+)?"
+    r"(?:supports?|can|could|has\s+access|is\s+able|provides?|generates?|produces?|saves?)\b",
+    re.I,
+)
+TOOL_DESCRIPTION_RE = re.compile(
+    r"\b(?:the\s+)?[`'\"]?(?:" + TOOL_PATTERN + r")[`'\"]?\s+tool\b"
+    r"[^.]{0,80}\b(?:can\s+)?(?:produces?|generates?|saves?|creates?|returns?|supports?|allows?|writes?|reads?)\b",
+    re.I,
+)
+TOOL_USE_RE = re.compile(
+    r"\b(?:use|call|run)\s+(?:the\s+)?[`'\"]?(?:" + TOOL_PATTERN + r")[`'\"]?(?:\s+tool)?\b",
+    re.I,
+)
+CAVEAT_RE = re.compile(
+    r"\b(?:fail|fails|failed|error|avoid|unless|instead|must|because|but|however|except|prefer|better|although|though|while|bug|issue|fix|trap|wrong|missing|limit|only|never|do\s+not|don't|check|before|after|if)\b",
+    re.I,
+)
+REPORT_PATH_RE = re.compile(
+    r"\breport\s+(?:the\s+)?(?:saved\s+)?(?:file\s+)?(?:path|link)\b",
+    re.I,
+)
+
+
+def looks_like_self_description(text):
+    value = str(text or "")
+    return bool(SELF_DESCRIPTION_RE.search(value) or TOOL_DESCRIPTION_RE.search(value))
+
+
+def looks_trivial_note(text):
+    value = str(text or "")
+    if looks_like_self_description(value):
+        return True
+    if CAVEAT_RE.search(value):
+        return False
+    return bool(TOOL_USE_RE.search(value) or REPORT_PATH_RE.search(value))
 
 
 def now_iso():

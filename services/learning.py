@@ -7,16 +7,16 @@ from .llm import ModelClient
 
 EMPTY_RESULT = {"user": False, "memory": False, "lessons": []}
 
-REFLECTION_PROMPT = """You review one finished agent turn and decide what is worth remembering long term.
+REFLECTION_PROMPT = """You review one finished agent turn and decide whether anything is truly worth remembering long term. Most turns have nothing worth saving; reply {} when unsure.
 Reply with strict JSON only, no markdown:
 {"user": "", "memory": "", "lessons": [{"name": "", "content": ""}]}
 
 Rules:
-- "user": a stable preference, habit, language or personal fact about the user. Empty if none.
-- "memory": a stable fact about the user's project, environment, tools or conventions. Empty if none.
-- "lessons": reusable procedures or mistakes to avoid that will help with similar tasks later. Name must be short (2 to 5 words). Content says what to do, when, and why (at least one full sentence). 0 or 1 lesson.
-- Skip anything temporary, obvious, already saved or secret (keys, passwords, tokens).
-- Keep every text short. Reply {} when there is nothing worth saving."""
+- "user": only a stable preference, habit, language or personal fact the user stated about themselves. Empty if none.
+- "memory": only a lasting fact about the user's own project, codebase, environment or conventions that will matter in future sessions. Empty if none.
+- "lessons": at most one non-obvious reusable lesson from a real mistake, fix or project-specific trap that should change future behavior. Name 2 to 5 words; content says what to do, when and why in one or two sentences. Empty list if none.
+- Never save descriptions of Toz tools, features or capabilities, routine steps for using a tool, generic how-to advice, what the assistant just did, one-off task output, temporary state, obvious facts, already saved notes or secrets (keys, passwords, tokens).
+- Keep every text short. Omit fields with nothing to save."""
 
 
 def build_messages(user_text, reply_text, tools, existing_user, existing_memory, lesson_names):

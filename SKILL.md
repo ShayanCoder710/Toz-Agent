@@ -114,8 +114,8 @@ Rules:
 ## learn
 Use to turn experience into reusable lessons.
 1. Before a familiar task, search lessons with the `lesson` tool (action `search`) using key words.
-2. When a task succeeds in a non-obvious way, or fails for a reason worth remembering, save one short lesson: a name of 2 to 5 words and one or two sentences with what to do, when and why.
-3. Prefer updating an existing lesson over adding a near duplicate. Do not store secrets or one-off facts; put facts in memory or the user profile. All facts live in the SQLite facts table; the user can view, edit or delete them in the Facts panel or with `/facts`.
+2. When a task succeeds in a non-obvious way, or fails for a reason worth remembering, save one short lesson: a name of 2 to 5 words and one or two sentences with what to do, when and why. Never save routine tool usage, tool descriptions, generic how-to advice or obvious steps.
+3. Prefer updating an existing lesson over adding a near duplicate. Do not store secrets or one-off facts; put facts in memory or the user profile. Keep memory entries to lasting project facts and user preferences, never descriptions of your own tools or what you just did. All facts live in the SQLite facts table; the user can view, edit or delete them in the Facts panel or with `/facts`.
 4. When the user corrects your style, language or workflow, save that in the user profile with the `memory` tool.
 5. Use `recall` to find facts from earlier conversations when the current chat does not have them.
 
