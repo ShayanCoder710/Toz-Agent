@@ -303,16 +303,15 @@ TOOL_SPECS = [
         "type": "function",
         "function": {
             "name": "schedule",
-            "description": "Create and manage proactive schedules and triggers, and queue manual runs. trigger cron uses a 5-field local-time cron expression (minute hour day month weekday), for example '0 8 * * *' is every day at 08:00. trigger file watches the workspace folder or path for changes. trigger email runs for each new email in the inbox configured in Settings; the prompt can use {subject}, {from}, {body}. trigger webhook returns a local URL that starts a run when called; the prompt can use {message}. Actions: add, list, remove, toggle, run.",
+            "description": "Create and manage proactive triggers, and queue manual runs. trigger file watches the workspace folder or path for changes. trigger email runs for each new email in the inbox configured in Settings; the prompt can use {subject}, {from}, {body}. trigger webhook returns a local URL that starts a run when called; the prompt can use {message}. Actions: add, list, remove, toggle, run.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "action": {"type": "string", "enum": ["add", "list", "remove", "toggle", "run"], "description": "What to do."},
                     "id": {"type": "integer", "description": "Schedule id for remove, toggle or run."},
                     "name": {"type": "string", "description": "Short schedule name."},
-                    "trigger": {"type": "string", "enum": ["cron", "file", "email", "webhook"], "description": "What starts the run."},
+                    "trigger": {"type": "string", "enum": ["file", "email", "webhook"], "description": "What starts the run."},
                     "prompt": {"type": "string", "description": "The message the agent receives when the schedule runs."},
-                    "cron": {"type": "string", "description": "5-field cron expression for trigger cron, local time."},
                     "path": {"type": "string", "description": "Folder to watch for trigger file, relative to the workspace or absolute. Empty means the workspace."},
                     "filter": {"type": "string", "description": "Optional keyword filter for trigger email."},
                     "workspace": {"type": "string", "description": "Project folder for the run. Empty uses the default folder."},

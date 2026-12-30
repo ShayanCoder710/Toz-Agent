@@ -2,76 +2,12 @@ import email
 import imaplib
 import os
 import re
-from datetime import datetime, timedelta, timezone
 from email.header import decode_header
 from pathlib import Path
 
 import config
 
-CRON_FIELDS = [(0, 59), (0, 23), (1, 31), (1, 12), (0, 7)]
 WATCH_SKIP = {".git", ".venv", "venv", "node_modules", "__pycache__", "instance", "model", "generated"}
-
-
-def parse_cron_field(text, low, high):
-    allowed = set()
-    for chunk in str(text).split(","):
-        chunk = chunk.strip()
-        if not chunk:
-            raise ValueError("empty cron field")
-        step = 1
-        if "/" in chunk:
-            base, step_text = chunk.split("/", 1)
-            if not step_text.isdigit() or int(step_text) <= 0:
-                raise ValueError("invalid cron step")
-            step = int(step_text)
-        else:
-            base = chunk
-        if base == "*":
-            start, end = low, high
-        elif "-" in base:
-            left, right = base.split("-", 1)
-            if not left.isdigit() or not right.isdigit():
-                raise ValueError("invalid cron range")
-            start, end = int(left), int(right)
-        elif base.isdigit():
-            start = end = int(base)
-        else:
-            raise ValueError("invalid cron field: " + chunk)
-        if start < low or end > high or start > end:
-            raise ValueError("cron value out of range: " + chunk)
-        allowed.update(range(start, end + 1, step))
-    return sorted(allowed)
-
-
-def parse_cron(expr):
-    parts = str(expr or "").strip().split()
-    if len(parts) != 5:
-        raise ValueError("cron must have 5 fields: minute hour day month weekday")
-    values = []
-    for text, (low, high) in zip(parts, CRON_FIELDS):
-        values.append(parse_cron_field(text, low, high))
-    if 7 in values[4]:
-        values[4] = sorted(set([value for value in values[4] if value != 7] + [0]))
-    return values
-
-
-def next_cron_time(expr, after=None):
-    minutes, hours, dom, month, dow = parse_cron(expr)
-    now = after.astimezone() if after is not None else datetime.now().astimezone()
-    start = (now + timedelta(minutes=1)).replace(second=0, microsecond=0)
-    day = start.date()
-    for _ in range(367 * 2 + 1):
-        if day.month in month:
-            weekday = (day.weekday() + 1) % 7
-            if day.day in dom and weekday in dow:
-                base = datetime(day.year, day.month, day.day).astimezone()
-                for hour in hours:
-                    for minute in minutes:
-                        candidate = base.replace(hour=hour, minute=minute)
-                        if candidate >= start:
-                            return candidate.astimezone(timezone.utc)
-        day = day + timedelta(days=1)
-    raise ValueError("cron has no next run in the next two years")
 
 
 def file_snapshot(folder, max_files=None):

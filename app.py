@@ -1801,7 +1801,7 @@ def handle_send_message(data):
         )
 
 
-SCHEDULE_TRIGGERS = ("cron", "file", "email", "webhook")
+SCHEDULE_TRIGGERS = ("file", "email", "webhook")
 JOB_CANCEL_EVENTS = {}
 JOB_CANCEL_LOCK = threading.Lock()
 AUTOMATION_STOP = threading.Event()
@@ -1860,13 +1860,6 @@ def resolve_workspace(row):
 
 def build_trigger_config(trigger, payload, current=None):
     current = current if isinstance(current, dict) else {}
-    if trigger == "cron":
-        cron = str(payload.get("cron", current.get("cron", "")) or "").strip()
-        try:
-            automation.parse_cron(cron)
-        except ValueError as exc:
-            raise ValueError(str(exc))
-        return {"cron": " ".join(cron.split())}
     if trigger == "file":
         path = str(payload.get("path", current.get("path", "")) or "").strip()[:1000]
         return {"path": path, "debounce": 5}
@@ -1921,7 +1914,7 @@ def default_schedule_name(prompt):
 
 
 def create_schedule(payload):
-    trigger = str(payload.get("trigger") or "cron").strip().lower()
+    trigger = str(payload.get("trigger") or "file").strip().lower()
     if trigger not in SCHEDULE_TRIGGERS:
         raise ValueError(t("schedule_bad_trigger"))
     name = str(payload.get("name") or "").strip()[:120]
@@ -1959,8 +1952,6 @@ def create_schedule(payload):
     if trigger == "webhook":
         state["token"] = secrets.token_urlsafe(16)
     row.state = json.dumps(state, ensure_ascii=False)
-    if trigger == "cron" and row.enabled:
-        row.next_run_at = automation.next_cron_time(config_data["cron"])
     db.session.commit()
     if trigger == "file":
         init_file_schedule(row)
@@ -2003,10 +1994,6 @@ def update_schedule(row, payload):
         state = {}
         if trigger == "webhook":
             state["token"] = secrets.token_urlsafe(16)
-    if trigger == "cron":
-        row.next_run_at = automation.next_cron_time(config_data["cron"]) if enabled else None
-    else:
-        row.next_run_at = None
     row.state = json.dumps(state, ensure_ascii=False)
     row.last_error = ""
     row.updated_at = utcnow()
@@ -2045,33 +2032,6 @@ def schedule_active_job(schedule_id):
     return Job.query.filter(
         Job.schedule_id == schedule_id, Job.status.in_(("queued", "running"))
     ).first()
-
-
-def poll_cron(row, now):
-    config_data = parse_json_field(row.config)
-    expr = config_data.get("cron") or ""
-    try:
-        if row.next_run_at is None:
-            row.next_run_at = automation.next_cron_time(expr)
-            db.session.commit()
-            return
-        due = row.next_run_at
-        if due.tzinfo is None:
-            due = due.replace(tzinfo=timezone.utc)
-        if due > now:
-            return
-        row.next_run_at = automation.next_cron_time(expr, after=now)
-        if schedule_active_job(row.id) is None:
-            enqueue_job(row, source="cron")
-        else:
-            row.last_status = "skipped"
-            row.updated_at = utcnow()
-            db.session.commit()
-    except Exception as exc:
-        row.last_status = "failed"
-        row.last_error = str(exc)[:500]
-        row.next_run_at = None
-        db.session.commit()
 
 
 def poll_file(row, now):
@@ -2190,9 +2150,7 @@ def automation_poll_once():
     with app.app_context():
         rows = Schedule.query.filter_by(user_id=LOCAL_USER_ID, enabled=True).all()
         for row in rows:
-            if row.trigger == "cron":
-                poll_cron(row, now)
-            elif row.trigger == "file":
+            if row.trigger == "file":
                 poll_file(row, now)
             elif row.trigger == "email":
                 poll_email(row, now)
@@ -2387,10 +2345,9 @@ def schedule_tool(args):
         if action in ("add", "create"):
             payload = {
                 "name": args.get("name") or default_schedule_name(args.get("prompt") or ""),
-                "trigger": args.get("trigger") or "cron",
+                "trigger": args.get("trigger") or "file",
                 "prompt": args.get("prompt") or "",
                 "workspace": args.get("workspace") or "",
-                "cron": args.get("cron") or "",
                 "path": args.get("path") or "",
                 "filter": args.get("filter") or "",
             }
@@ -2398,8 +2355,6 @@ def schedule_tool(args):
             if row.trigger == "webhook":
                 token = parse_json_field(row.state).get("token", "")
                 return f"schedule #{row.id} saved (webhook). POST to http://{config.HOST}:{config.PORT}/api/triggers/{token} to trigger it."
-            if row.trigger == "cron":
-                return f"schedule #{row.id} saved: cron '{parse_json_field(row.config).get('cron')}', next run {iso(row.next_run_at)} (local time)."
             return f"schedule #{row.id} saved ({row.trigger})."
         if action == "list":
             rows = Schedule.query.filter_by(user_id=LOCAL_USER_ID).order_by(Schedule.id.asc()).all()
@@ -2408,7 +2363,7 @@ def schedule_tool(args):
             lines = []
             for row in rows:
                 config_data = parse_json_field(row.config)
-                detail = config_data.get("cron") or config_data.get("path") or config_data.get("filter") or ""
+                detail = config_data.get("path") or config_data.get("filter") or ""
                 if row.trigger == "webhook":
                     token = parse_json_field(row.state).get("token", "")
                     detail = f"http://{config.HOST}:{config.PORT}/api/triggers/{token}"
@@ -2443,9 +2398,6 @@ def schedule_tool(args):
             else:
                 enabled = action != "disable" if action in ("enable", "disable") else not row.enabled
             row.enabled = enabled
-            if row.trigger == "cron":
-                config_data = parse_json_field(row.config)
-                row.next_run_at = automation.next_cron_time(config_data["cron"]) if enabled else None
             row.updated_at = utcnow()
             db.session.commit()
             return f"schedule #{schedule_id} is now {'on' if enabled else 'off'}."
@@ -2654,6 +2606,11 @@ def ensure_schema():
             connection.execute(
                 text("ALTER TABLE messages ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0")
             )
+        connection.execute(
+            text("UPDATE jobs SET schedule_id = NULL WHERE schedule_id IN (SELECT id FROM schedules WHERE trigger = 'cron')")
+        )
+        connection.execute(text("DELETE FROM jobs WHERE source = 'cron'"))
+        connection.execute(text("DELETE FROM schedules WHERE trigger = 'cron'"))
 
 
 app.register_blueprint(main_bp)

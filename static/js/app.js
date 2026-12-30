@@ -62,8 +62,6 @@ const el = {
     schedulesList: $("#schedulesList"),
     scheduleForm: $("#scheduleForm"),
     scheduleTrigger: $("#scheduleTrigger"),
-    scheduleCron: $("#scheduleCron"),
-    scheduleCronField: $("#scheduleCronField"),
     schedulePath: $("#schedulePath"),
     schedulePathField: $("#schedulePathField"),
     scheduleFilter: $("#scheduleFilter"),
@@ -2063,7 +2061,6 @@ async function addFact(event) {
 }
 
 const TRIGGER_KEYS = {
-    cron: "automation_trigger_cron",
     file: "automation_trigger_file",
     email: "automation_trigger_email",
     webhook: "automation_trigger_webhook",
@@ -2079,7 +2076,6 @@ const JOB_STATUS_KEYS = {
 };
 
 const JOB_SOURCE_KEYS = {
-    cron: "automation_job_source_cron",
     file: "automation_job_source_file",
     email: "automation_job_source_email",
     webhook: "automation_job_source_webhook",
@@ -2097,7 +2093,6 @@ function formatWhen(value) {
 
 function syncScheduleFields() {
     const trigger = el.scheduleTrigger.value;
-    el.scheduleCronField.hidden = trigger !== "cron";
     el.schedulePathField.hidden = trigger !== "file";
     el.scheduleFilterField.hidden = trigger !== "email";
 }
@@ -2154,7 +2149,7 @@ function renderSchedules(rows) {
         head.className = "auto-head";
         const kind = document.createElement("span");
         kind.className = "auto-kind";
-        kind.textContent = tr(TRIGGER_KEYS[item.trigger] || "automation_trigger_cron");
+        kind.textContent = tr(TRIGGER_KEYS[item.trigger] || "automation_trigger_file");
         const title = document.createElement("strong");
         title.className = "auto-title";
         title.textContent = item.name;
@@ -2165,10 +2160,9 @@ function renderSchedules(rows) {
         const meta = document.createElement("div");
         meta.className = "auto-meta";
         const config = item.config || {};
-        const detail = item.trigger === "cron" ? config.cron : item.trigger === "file" ? config.path : item.trigger === "email" ? config.filter : "";
+        const detail = item.trigger === "file" ? config.path : item.trigger === "email" ? config.filter : "";
         const lines = [];
         if (detail) lines.push(String(detail));
-        if (item.next_run_at) lines.push(tr("automation_next_run", { time: formatWhen(item.next_run_at) }));
         if (item.last_run_at) lines.push(tr("automation_last_run", { time: formatWhen(item.last_run_at) }));
         if (item.last_status) {
             lines.push(tr("automation_last_status", { status: tr(JOB_STATUS_KEYS[item.last_status] || "automation_job_status_queued") }));
@@ -2274,7 +2268,6 @@ async function addSchedule(event) {
         name: el.scheduleName.value.trim(),
         prompt: el.schedulePrompt.value.trim(),
         workspace: el.scheduleWorkspace.value.trim(),
-        cron: trigger === "cron" ? el.scheduleCron.value.trim() : "",
         path: trigger === "file" ? el.schedulePath.value.trim() : "",
         filter: trigger === "email" ? el.scheduleFilter.value.trim() : "",
     };

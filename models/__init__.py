@@ -178,13 +178,12 @@ class Schedule(db.Model):
         db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name = db.Column(db.String(120), nullable=False, default="")
-    trigger = db.Column(db.String(16), nullable=False, default="cron")
+    trigger = db.Column(db.String(16), nullable=False, default="file")
     enabled = db.Column(db.Boolean, nullable=False, default=True)
     workspace = db.Column(db.String(1000), nullable=False, default="")
     prompt = db.Column(db.Text, nullable=False, default="")
     config = db.Column(db.Text, nullable=False, default="{}")
     state = db.Column(db.Text, nullable=False, default="{}")
-    next_run_at = db.Column(db.DateTime(timezone=True), nullable=True)
     last_run_at = db.Column(db.DateTime(timezone=True), nullable=True)
     last_status = db.Column(db.String(16), nullable=False, default="")
     last_error = db.Column(db.Text, nullable=False, default="")
@@ -213,7 +212,6 @@ def schedule_to_dict(row):
         "workspace": row.workspace,
         "prompt": row.prompt,
         "config": config_data,
-        "next_run_at": iso(row.next_run_at),
         "last_run_at": iso(row.last_run_at),
         "last_status": row.last_status or "",
         "last_error": row.last_error or "",

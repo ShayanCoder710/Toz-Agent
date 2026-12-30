@@ -260,17 +260,12 @@
                 <div class="field">
                     <label for="scheduleTrigger">{{ t('automation_trigger') }}</label>
                     <select id="scheduleTrigger" name="trigger">
-                        <option value="cron">{{ t('automation_trigger_cron') }}</option>
                         <option value="file">{{ t('automation_trigger_file') }}</option>
                         <option value="email">{{ t('automation_trigger_email') }}</option>
                         <option value="webhook">{{ t('automation_trigger_webhook') }}</option>
                     </select>
                 </div>
-                <div class="field" id="scheduleCronField">
-                    <label for="scheduleCron">{{ t('automation_cron') }}</label>
-                    <input id="scheduleCron" name="cron" type="text" dir="ltr" maxlength="120" autocomplete="off" spellcheck="false" placeholder="{{ t('automation_cron_ph') }}" value="0 8 * * *">
-                </div>
-                <div class="field" id="schedulePathField" hidden>
+                <div class="field" id="schedulePathField">
                     <label for="schedulePath">{{ t('automation_path') }}</label>
                     <input id="schedulePath" name="path" type="text" dir="ltr" maxlength="500" autocomplete="off" spellcheck="false" placeholder="{{ t('automation_path_ph') }}">
                 </div>
