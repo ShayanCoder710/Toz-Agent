@@ -101,20 +101,6 @@ def _svg_from_text(settings, prompt, size):
     return svg.encode("utf-8")
 
 
-def _pick_model(settings, explicit, configured, keyword, fallback):
-    name = (explicit or configured or "").strip()
-    if name:
-        return name
-    try:
-        models = _client(settings).list_models()
-    except ModelError:
-        models = []
-    for item in models:
-        if keyword in item.lower():
-            return item
-    return fallback
-
-
 def _image_bytes(data):
     items = data.get("data") if isinstance(data, dict) else None
     if not items or not isinstance(items[0], dict):
@@ -197,47 +183,62 @@ def _image_ratio(data):
     return best
 
 
-_sd_pipe_cache = {}
+_SD_PIPELINE = None
 _pipe_lock = threading.Lock()
 
 
-def _sd_pipe(kind):
-    """Lazily load and cache a diffusers pipeline.
+def _sd_pipe():
+    """Lazily load and cache one Stable Diffusion img2img pipeline.
 
-    kind: "gen" -> StableDiffusionPipeline (text-to-image)
-          "inpaint" -> StableDiffusionInpaintPipeline (image editing)
+    A single pipeline does both jobs: text-to-image (strength 1.0 from a
+    blank canvas) and prompt editing (partial strength keeps the
+    composition). One model download, one in-memory copy.
     """
+    global _SD_PIPELINE
     with _pipe_lock:
-        if kind in _sd_pipe_cache:
-            return _sd_pipe_cache[kind]
+        if _SD_PIPELINE is not None:
+            return _SD_PIPELINE
         import torch
-        from diffusers import (
-            StableDiffusionInpaintPipeline,
-            StableDiffusionPipeline,
-        )
+        from diffusers import StableDiffusionImg2ImgPipeline
         device = "cuda" if torch.cuda.is_available() else "cpu"
         dtype = torch.float16 if device == "cuda" else torch.float32
-        if kind == "inpaint":
-            cls, model_id = StableDiffusionInpaintPipeline, "runwayml/stable-diffusion-inpainting"
-        else:
-            cls, model_id = StableDiffusionPipeline, "runwayml/stable-diffusion-v1-5"
-        pipe = cls.from_pretrained(model_id, torch_dtype=dtype, use_safetensors=True).to(device)
-        _sd_pipe_cache[kind] = pipe
-        return pipe
+        _SD_PIPELINE = StableDiffusionImg2ImgPipeline.from_pretrained(
+            config.SD_MODEL, torch_dtype=dtype
+        ).to(device)
+        return _SD_PIPELINE
+
+
+def _server_image_model(settings, model):
+    """Image model usable on the server, or None when it has none."""
+    name = (model or config.IMAGE_MODEL or "").strip()
+    if name:
+        return name
+    try:
+        models = _client(settings).list_models()
+    except (ModelError, MediaError):
+        # No usable server (no URL, or no model list) -> let local handle it
+        return None
+    matches = [
+        item
+        for item in models
+        if any(word in item.lower() for word in ("image", "img", "dall-e", "flux"))
+    ]
+    # Prefer the newest model name (models arrive sorted, so the last match wins)
+    return matches[-1] if matches else None
 
 
 def _local_generate(prompt, size=""):
-    """Generate an image locally using Stable Diffusion + Pillow."""
+    """Generate an image locally: full-strength img2img from a blank canvas."""
     import torch
     from PIL import Image
-    pipe = _sd_pipe("gen")
+    pipe = _sd_pipe()
     w, h = _parse_size(size) if size else (512, 512)
     # SD 1.5 native range
     w, h = min(max(w, 512), 768), min(max(h, 512), 768)
+    canvas = Image.new("RGB", (w, h), "black")
     with torch.no_grad():
-        img = pipe(prompt, width=w, height=h,
+        img = pipe(prompt, image=canvas, strength=1.0,
                    num_inference_steps=20, guidance_scale=7.5).images[0]
-    # Use Pillow for precise final resize
     target_w, target_h = _parse_size(size) if size else (w, h)
     if img.size != (target_w, target_h):
         img = img.resize((target_w, target_h), Image.LANCZOS)
@@ -247,15 +248,14 @@ def _local_generate(prompt, size=""):
 
 
 def _local_edit(image_bytes, prompt):
-    """Edit an image locally using Stable Diffusion Inpainting + Pillow."""
+    """Edit an image locally: partial-strength img2img keeps the composition."""
     import torch
     from PIL import Image
-    pipe = _sd_pipe("inpaint")
+    pipe = _sd_pipe()
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     img = img.resize((512, 512), Image.LANCZOS)
-    mask = Image.new("L", (512, 512), 255)  # repaint entire image
     with torch.no_grad():
-        result = pipe(prompt, image=img, mask_image=mask,
+        result = pipe(prompt, image=img, strength=0.55,
                       num_inference_steps=20, guidance_scale=7.5).images[0]
     buf = io.BytesIO()
     result.save(buf, format="PNG")
@@ -263,48 +263,41 @@ def _local_edit(image_bytes, prompt):
 
 
 def generate_image(settings, prompt, size="", model=""):
-    # Try local generation with diffusers first; fall back to server
-    local_error = None
+    errors = []
+    server_model = _server_image_model(settings, model)
+    if server_model:
+        client = _client(settings)
+        payload = {
+            "model": server_model,
+            "prompt": prompt,
+            "n": 1,
+        }
+        if server_model.lower().startswith("agnes"):
+            text = str(size or "").strip()
+            if text in IMAGE_RATIOS:
+                payload["size"] = "1K"
+                payload["ratio"] = text
+            else:
+                payload["size"] = _image_tier(text)
+            payload["extra_body"] = {"response_format": "url"}
+        elif size:
+            payload["size"] = size
+        try:
+            with client._open("/images/generations", payload) as response:
+                data = _read_json(response)
+            return _image_bytes(data)
+        except Exception as exc:
+            errors.append(str(exc))
     try:
         return _local_generate(prompt, size)
     except ImportError:
-        local_error = "diffusers/torch not installed"
+        errors.append("local image generation unavailable (diffusers/torch not installed)")
     except Exception as exc:
-        local_error = str(exc)
-    client = _client(settings)
-    model_name = _pick_model(settings, model, config.IMAGE_MODEL, "image", "gpt-image-1")
-    payload = {
-        "model": model_name,
-        "prompt": prompt,
-        "n": 1,
-    }
-    if model_name.lower().startswith("agnes"):
-        text = str(size or "").strip()
-        if text in IMAGE_RATIOS:
-            payload["size"] = "1K"
-            payload["ratio"] = text
-        else:
-            payload["size"] = _image_tier(text)
-        payload["extra_body"] = {"response_format": "url"}
-    elif size:
-        payload["size"] = size
-    try:
-        with client._open("/images/generations", payload) as response:
-            data = _read_json(response)
-    except Exception as exc:
-        image_error = str(exc)
-    else:
-        try:
-            return _image_bytes(data)
-        except MediaError as exc:
-            image_error = str(exc)
+        errors.append(f"local image generation failed: {exc}")
     try:
         return _svg_from_text(settings, prompt, size)
     except MediaError as fallback_error:
-        msg = f"{image_error}; {fallback_error}"
-        if local_error:
-            msg += f" (local: {local_error})"
-        raise MediaError(msg) from fallback_error
+        raise MediaError("; ".join(errors + [str(fallback_error)])) from fallback_error
 
 
 def _multipart(fields, files):
@@ -325,69 +318,62 @@ def _multipart(fields, files):
 
 
 def edit_image(settings, prompt, image_bytes, filename, mime, size="", model=""):
-    # Try local inpainting with diffusers first; fall back to server
-    local_error = None
+    errors = []
+    server_model = _server_image_model(settings, model)
+    if server_model:
+        client = _client(settings)
+        if server_model.lower().startswith("agnes"):
+            data_uri = f"data:{mime or 'image/png'};base64,{base64.b64encode(image_bytes).decode('ascii')}"
+            payload = {
+                "model": server_model,
+                "prompt": prompt,
+                "size": _image_tier(size),
+                "ratio": _image_ratio(image_bytes),
+                "n": 1,
+                "extra_body": {
+                    "image": [data_uri],
+                    "response_format": "b64_json",
+                },
+            }
+            try:
+                with client._open("/images/generations", payload) as response:
+                    data = _read_json(response)
+                return _image_bytes(data)
+            except Exception as exc:
+                errors.append(str(exc))
+        else:
+            fields = {
+                "model": server_model,
+                "prompt": prompt,
+                "n": "1",
+            }
+            if size:
+                fields["size"] = size
+            boundary, body = _multipart(fields, [("image", filename, mime, image_bytes)])
+            headers = {
+                "Accept": "application/json",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            }
+            if client.api_key:
+                headers["Authorization"] = f"Bearer {client.api_key}"
+            request = urllib.request.Request(
+                f"{client.base_url}/images/edits", data=body, headers=headers, method="POST"
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=client.timeout) as response:
+                    data = _read_json(response)
+                return _image_bytes(data)
+            except urllib.error.HTTPError as exc:
+                errors.append(ModelClient._read_error(exc))
+            except (urllib.error.URLError, OSError) as exc:
+                errors.append(f"could not reach the server: {exc}")
     try:
         return _local_edit(image_bytes, prompt)
     except ImportError:
-        local_error = "diffusers/torch not installed"
+        errors.append("local image editing unavailable (diffusers/torch not installed)")
     except Exception as exc:
-        local_error = str(exc)
-    client = _client(settings)
-    model_name = _pick_model(settings, model, config.IMAGE_MODEL, "image", "gpt-image-1")
-    if model_name.lower().startswith("agnes"):
-        data_uri = f"data:{mime or 'image/png'};base64,{base64.b64encode(image_bytes).decode('ascii')}"
-        payload = {
-            "model": model_name,
-            "prompt": prompt,
-            "size": _image_tier(size),
-            "ratio": _image_ratio(image_bytes),
-            "n": 1,
-            "extra_body": {
-                "image": [data_uri],
-                "response_format": "b64_json",
-            },
-        }
-        try:
-            with client._open("/images/generations", payload) as response:
-                data = _read_json(response)
-        except Exception as exc:
-            msg = str(exc)
-            if local_error:
-                msg += f" (local: {local_error})"
-            raise MediaError(msg) from exc
-        return _image_bytes(data)
-    fields = {
-        "model": model_name,
-        "prompt": prompt,
-        "n": "1",
-    }
-    if size:
-        fields["size"] = size
-    boundary, body = _multipart(fields, [("image", filename, mime, image_bytes)])
-    headers = {
-        "Accept": "application/json",
-        "Content-Type": f"multipart/form-data; boundary={boundary}",
-    }
-    if client.api_key:
-        headers["Authorization"] = f"Bearer {client.api_key}"
-    request = urllib.request.Request(
-        f"{client.base_url}/images/edits", data=body, headers=headers, method="POST"
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=client.timeout) as response:
-            data = _read_json(response)
-    except urllib.error.HTTPError as exc:
-        msg = ModelClient._read_error(exc)
-        if local_error:
-            msg += f" (local: {local_error})"
-        raise MediaError(msg) from exc
-    except (urllib.error.URLError, OSError) as exc:
-        msg = f"could not reach the server: {exc}"
-        if local_error:
-            msg += f" (local: {local_error})"
-        raise MediaError(msg) from exc
-    return _image_bytes(data)
+        errors.append(f"local image editing failed: {exc}")
+    raise MediaError("; ".join(errors))
 
 
 def _speech_format(wav):
@@ -416,43 +402,36 @@ def _local_speech(text):
         # Try Piper-TTS first (highest quality)
         piper = shutil.which("piper")
         if piper:
-            # Check for Piper models directory
-            piper_models = [
+            piper_dirs = [
                 "/usr/share/piper/models",
-                "/usr/local/share/piper/models", 
+                "/usr/local/share/piper/models",
                 "/opt/piper/models",
                 str(Path.home() / ".local" / "share" / "piper" / "models"),
-                str(Path(tmp) / "models")
             ]
-            
-            # Find appropriate voice model
-            lang = "fa" if re.search(r"[\u0600-\u06FF]", text) else "en"
+            is_persian = bool(re.search(r"[\u0600-\u06FF]", text))
+            lang_code = "fa" if is_persian else "en"
             voice_model = None
-            
-            for models_dir in piper_models:
+            for models_dir in piper_dirs:
                 models_path = Path(models_dir)
-                if models_path.exists():
-                    # Look for voice models
-                    for model_file in models_path.glob("*.onnx"):
-                        model_name = model_file.stem
-                        if lang == "fa" and ("farsi" in model_name.lower() or "persian" in model_name.lower() or "fa" in model_name.lower()):
-                            voice_model = str(model_file)
-                            break
-                        elif lang == "en" and ("en" in model_name.lower() or model_name.lower().startswith(("en_", "eng"))):
-                            voice_model = str(model_file)
-                            break
-                    if voice_model:
+                if not models_path.is_dir():
+                    continue
+                # Piper voice names look like "en_US-amy-low" or "fa_ir-...";
+                # only use a model that matches the text language
+                for model_file in sorted(models_path.glob("*.onnx")):
+                    name = model_file.stem.lower()
+                    if name.startswith(f"{lang_code}_") or name.startswith(f"{lang_code}-") or f"_{lang_code}" in name:
+                        voice_model = str(model_file)
                         break
-            
+                if voice_model:
+                    break
             if voice_model:
                 try:
-                    # Use piper with the found model
                     proc = subprocess.run(
                         [piper, "--model", voice_model, "--output_file", str(wav)],
-                        input=text[:8000],
+                        input=text[:4000],
                         text=True,
                         capture_output=True,
-                        timeout=180,
+                        timeout=300,
                     )
                     if proc.returncode == 0 and wav.is_file() and wav.stat().st_size > 44:
                         return _speech_format(wav)

@@ -77,3 +77,5 @@ if DEFAULT_EFFORT not in EFFORT_LEVELS:
 IMAGE_MODEL = os.environ.get("TOZ_IMAGE_MODEL", "")
 TTS_MODEL = os.environ.get("TOZ_TTS_MODEL", "")
 VIDEO_MODEL = os.environ.get("TOZ_VIDEO_MODEL", "")
+# Local Stable Diffusion model used when the server has no image model
+SD_MODEL = os.environ.get("TOZ_SD_MODEL", "runwayml/stable-diffusion-v1-5")
