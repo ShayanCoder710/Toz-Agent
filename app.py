@@ -1817,6 +1817,19 @@ def parse_json_field(text):
     return value if isinstance(value, dict) else {}
 
 
+def parse_bool(value, default=False):
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if text in ("1", "true", "yes", "on"):
+        return True
+    if text in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 def recent_jobs(limit=30):
     return (
         Job.query.filter_by(user_id=LOCAL_USER_ID)
@@ -1934,7 +1947,7 @@ def create_schedule(payload):
         user_id=LOCAL_USER_ID,
         name=name,
         trigger=trigger,
-        enabled=bool(payload.get("enabled", True)),
+        enabled=parse_bool(payload.get("enabled", True), True),
         workspace=workspace,
         prompt=prompt,
         config=json.dumps(config_data, ensure_ascii=False),
@@ -1978,7 +1991,7 @@ def update_schedule(row, payload):
             automation.email_config(load_settings(row.user_id))
         except ValueError as exc:
             raise ValueError(t("email_needed", error=str(exc)))
-    enabled = bool(payload.get("enabled", row.enabled))
+    enabled = parse_bool(payload.get("enabled", row.enabled), row.enabled)
     row.name = name
     row.trigger = trigger
     row.enabled = enabled
@@ -2426,7 +2439,7 @@ def schedule_tool(args):
             if row is None:
                 raise ValueError("schedule not found")
             if "enabled" in args and args.get("enabled") is not None:
-                enabled = bool(args.get("enabled"))
+                enabled = parse_bool(args.get("enabled"), not row.enabled)
             else:
                 enabled = action != "disable" if action in ("enable", "disable") else not row.enabled
             row.enabled = enabled

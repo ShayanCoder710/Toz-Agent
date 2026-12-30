@@ -235,15 +235,15 @@ def fetch_new_emails(settings, last_uid, limit=3):
         newest = int(last_uid or 0)
         for uid in uids[:limit]:
             status, parts = conn.uid("fetch", str(uid), "(RFC822)")
-            newest = uid
-            if status != "OK" or not parts:
-                continue
+            if status != "OK":
+                break
             raw = None
-            for part in parts:
+            for part in parts or []:
                 if isinstance(part, tuple) and len(part) >= 2:
                     raw = part[1]
                     break
             if raw is None:
+                newest = uid
                 continue
             msg = email.message_from_bytes(raw)
             emails.append(
@@ -255,6 +255,7 @@ def fetch_new_emails(settings, last_uid, limit=3):
                     "body": message_body(msg),
                 }
             )
+            newest = uid
         return emails, newest
     finally:
         try:

@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "toz-agent"
 version = "1.0.0"
 description = "Toz, a local AI agent with a Persian and English web UI"
-readme = "README.en.md"
+readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [

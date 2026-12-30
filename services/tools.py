@@ -1367,10 +1367,7 @@ def tool_browser(root, args, session):
 
 
 def media_settings(session):
-    settings = (session or {}).get("settings") or {}
-    if not settings.get("base_url"):
-        raise ToolError("server URL is missing; set it in Settings")
-    return settings
+    return (session or {}).get("settings") or {}
 
 
 def generated_path(root, args, default_name):

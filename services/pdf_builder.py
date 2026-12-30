@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -59,7 +60,7 @@ def _number(value, default, low, high, field):
         number = float(value)
     except (TypeError, ValueError):
         raise PdfError(f"{field} must be a number")
-    if number < low or number > high:
+    if not math.isfinite(number) or number < low or number > high:
         raise PdfError(f"{field} must be between {low} and {high}")
     return number
 

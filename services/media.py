@@ -266,23 +266,23 @@ def generate_image(settings, prompt, size="", model=""):
     errors = []
     server_model = _server_image_model(settings, model)
     if server_model:
-        client = _client(settings)
-        payload = {
-            "model": server_model,
-            "prompt": prompt,
-            "n": 1,
-        }
-        if server_model.lower().startswith("agnes"):
-            text = str(size or "").strip()
-            if text in IMAGE_RATIOS:
-                payload["size"] = "1K"
-                payload["ratio"] = text
-            else:
-                payload["size"] = _image_tier(text)
-            payload["extra_body"] = {"response_format": "url"}
-        elif size:
-            payload["size"] = size
         try:
+            client = _client(settings)
+            payload = {
+                "model": server_model,
+                "prompt": prompt,
+                "n": 1,
+            }
+            if server_model.lower().startswith("agnes"):
+                text = str(size or "").strip()
+                if text in IMAGE_RATIOS:
+                    payload["size"] = "1K"
+                    payload["ratio"] = text
+                else:
+                    payload["size"] = _image_tier(text)
+                payload["extra_body"] = {"response_format": "url"}
+            elif size:
+                payload["size"] = size
             with client._open("/images/generations", payload) as response:
                 data = _read_json(response)
             return _image_bytes(data)
@@ -321,8 +321,12 @@ def edit_image(settings, prompt, image_bytes, filename, mime, size="", model="")
     errors = []
     server_model = _server_image_model(settings, model)
     if server_model:
-        client = _client(settings)
-        if server_model.lower().startswith("agnes"):
+        try:
+            client = _client(settings)
+        except MediaError as exc:
+            errors.append(str(exc))
+            client = None
+        if client is not None and server_model.lower().startswith("agnes"):
             data_uri = f"data:{mime or 'image/png'};base64,{base64.b64encode(image_bytes).decode('ascii')}"
             payload = {
                 "model": server_model,
@@ -341,7 +345,7 @@ def edit_image(settings, prompt, image_bytes, filename, mime, size="", model="")
                 return _image_bytes(data)
             except Exception as exc:
                 errors.append(str(exc))
-        else:
+        elif client is not None:
             fields = {
                 "model": server_model,
                 "prompt": prompt,
@@ -506,9 +510,17 @@ def _local_speech(text):
 
 
 def generate_speech(settings, text, voice="", model=""):
-    client = _client(settings)
     tts_model = (model or config.TTS_MODEL or "").strip()
-    if not tts_model:
+    error = "no speech model is available on the server"
+    client = None
+    if (settings or {}).get("base_url"):
+        try:
+            client = _client(settings)
+        except MediaError as exc:
+            error = str(exc)
+    else:
+        error = "server URL is missing; set it in Settings"
+    if client is not None and not tts_model:
         try:
             models = client.list_models()
         except ModelError:
@@ -517,8 +529,7 @@ def generate_speech(settings, text, voice="", model=""):
             if any(word in item.lower() for word in ("tts", "speech", "audio")):
                 tts_model = item
                 break
-    error = "no speech model is available on the server"
-    if tts_model:
+    if client is not None and tts_model:
         payload = {
             "model": tts_model,
             "input": text[:4000],
@@ -548,7 +559,7 @@ def _pick_video_model(settings, explicit):
         return name
     try:
         models = _client(settings).list_models()
-    except ModelError:
+    except (ModelError, MediaError):
         models = []
     videos = sorted(item for item in models if "video" in item.lower())
     for item in videos:
