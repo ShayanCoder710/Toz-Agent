@@ -837,22 +837,28 @@ const KNIGHT_WALK = {
     right: ["front-right", "right", "back-right", "right"],
     left: ["front-left", "left", "back-left", "left"],
 };
-const KNIGHT_STEP = 0.16;
-const KNIGHT_SPEED = 54;
-const KNIGHT_TURN = 0.26;
+const KNIGHT_STEP = 0.17;
+const KNIGHT_SPEED = 44;
+const KNIGHT_TURN = 0.3;
 const knight = {
     root: null,
     img: null,
     frames: {},
     frame: "",
     mode: "",
-    x: 34,
+    x: 30,
     dir: 1,
-    width: 40,
+    width: 34,
     pause: 1.2,
     clock: 0,
+    stepDur: KNIGHT_STEP,
     step: 0,
+    stepBounce: 0,
+    sway: 0,
     turn: 0,
+    look: 0,
+    lookFront: false,
+    lookNext: 1.1,
     last: 0,
 };
 
@@ -893,11 +899,23 @@ function knightTick(now) {
         setKnightFrame(facing > 0 ? "front-right" : "front-left");
         setKnightMode("turn");
         const squeeze = Math.abs(Math.cos(Math.PI * p));
-        knightPose(knight.x, 2 * squeeze, 0, 0.25 + 0.75 * squeeze, 1 + 0.07 * (1 - squeeze));
-        if (knight.turn === 0) knight.pause = 1.2 + Math.random() * 2.4;
+        knightPose(knight.x, 1.5 * squeeze, 0, 0.35 + 0.65 * squeeze, 1 + 0.06 * (1 - squeeze));
+        if (knight.turn === 0) {
+            knight.pause = 1 + Math.random() * 2.6;
+            knight.look = 0;
+            knight.lookFront = false;
+            knight.lookNext = 0.9 + Math.random() * 1.2;
+        }
     } else if (knight.pause > 0) {
         knight.pause -= dt;
-        setKnightFrame(knight.dir > 0 ? "front-right" : "front-left");
+        knight.look += dt;
+        if (knight.look >= knight.lookNext) {
+            knight.look = 0;
+            knight.lookFront = !knight.lookFront;
+            knight.lookNext = knight.lookFront ? 0.45 + Math.random() * 0.35 : 0.8 + Math.random() * 1.5;
+        }
+        const facing = knight.dir > 0 ? "front-right" : "front-left";
+        setKnightFrame(knight.lookFront ? "front" : facing);
         setKnightMode("idle");
     } else {
         knight.x += knight.dir * KNIGHT_SPEED * dt;
@@ -910,14 +928,22 @@ function knightTick(now) {
             setKnightMode("walk");
             const cycle = KNIGHT_WALK[knight.dir > 0 ? "right" : "left"];
             knight.clock += dt;
-            if (knight.clock >= KNIGHT_STEP) {
-                knight.clock -= KNIGHT_STEP;
+            if (knight.clock >= knight.stepDur) {
+                knight.clock -= knight.stepDur;
                 knight.step = (knight.step + 1) % cycle.length;
+                knight.stepDur = KNIGHT_STEP * (0.88 + Math.random() * 0.24);
+                if (knight.step === 0) knight.stepBounce = 1;
                 setKnightFrame(cycle[knight.step]);
             }
-            const p = knight.clock / KNIGHT_STEP;
-            const lift = Math.sin(Math.PI * p);
-            knightPose(knight.x, -5 * lift, knight.dir * (1.2 + 2.4 * lift), 1 - 0.035 * lift, 1 + 0.055 * lift);
+            const p = knight.clock / knight.stepDur;
+            const lift = 0.5 - 0.5 * Math.cos(2 * Math.PI * p);
+            knight.sway += dt * 5.6;
+            knight.stepBounce = Math.max(0, knight.stepBounce - dt * 5);
+            const lean = knight.dir * 2.4;
+            const tilt = knight.dir * 1.4 * Math.sin(knight.sway);
+            const bob = -3.4 * lift + 1.2 * knight.stepBounce;
+            const sy = 0.965 + 0.065 * lift - 0.035 * knight.stepBounce;
+            knightPose(knight.x, bob, lean + tilt, 1 + (1 - sy) * 0.7, sy);
         }
     }
     knight.root.style.left = knight.x.toFixed(1) + "px";
