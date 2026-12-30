@@ -2,6 +2,10 @@
   <img src="static/images/icon.png" alt="Toz" width="180">
 </p>
 
+<p align="center">
+  <img src="static/images/screenshot.png" alt="Toz agent interface" width="760">
+</p>
+
 # Toz
 
 [فارسی](README.fa.md) | English

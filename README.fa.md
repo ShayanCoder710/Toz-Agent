@@ -2,6 +2,10 @@
   <img src="static/images/icon.png" alt="توز" width="180">
 </p>
 
+<p align="center">
+  <img src="static/images/screenshot.png" alt="صفحهٔ ایجنت توز" width="760">
+</p>
+
 # توز
 
 [English](README.md) | فارسی
