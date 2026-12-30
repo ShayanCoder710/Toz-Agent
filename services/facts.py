@@ -52,7 +52,6 @@ TOOL_NAMES = (
     "memory",
     "lesson",
     "recall",
-    "schedule",
     "skill",
     "browser",
     "generate_image",

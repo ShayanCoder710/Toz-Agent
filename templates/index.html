@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Variable.woff2', v='2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='25') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='26') }}">
 </head>
 <body>
     <a class="skip-link" href="#input">{{ t('skip_to_input') }}</a>
@@ -65,10 +65,6 @@
                     <button type="button" class="ghost-btn" id="factsBtn">
                         <i class="bi bi-journal-bookmark" aria-hidden="true"></i>
                         <span>{{ t('facts_button') }}</span>
-                    </button>
-                    <button type="button" class="ghost-btn" id="automationBtn">
-                        <i class="bi bi-alarm" aria-hidden="true"></i>
-                        <span>{{ t('automation_button') }}</span>
                     </button>
                     <button type="button" class="ghost-btn" id="quitBtn">
                         <i class="bi bi-power" aria-hidden="true"></i>
@@ -230,59 +226,6 @@
             </form>
         </aside>
 
-        <aside class="drawer" id="automationDrawer" aria-label="{{ t('automation_title') }}" aria-hidden="true">
-            <div class="drawer-head">
-                <div>
-                    <span class="eyebrow">{{ t('automation_eyebrow') }}</span>
-                    <h2>{{ t('automation_title') }}</h2>
-                </div>
-                <button type="button" class="icon-btn" id="automationClose" aria-label="{{ t('automation_close') }}">
-                    <i class="bi bi-x-lg" aria-hidden="true"></i>
-                </button>
-            </div>
-            <p class="drawer-note">{{ t('automation_note') }}</p>
-            <p class="section-label">{{ t('automation_schedules') }}</p>
-            <div class="automation-list" id="schedulesList"></div>
-            <form class="automation-form" id="scheduleForm" novalidate>
-                <p class="section-label">{{ t('automation_add_title') }}</p>
-                <div class="field">
-                    <label for="scheduleTrigger">{{ t('automation_trigger') }}</label>
-                    <select id="scheduleTrigger" name="trigger">
-                        <option value="file">{{ t('automation_trigger_file') }}</option>
-                        <option value="email">{{ t('automation_trigger_email') }}</option>
-                        <option value="webhook">{{ t('automation_trigger_webhook') }}</option>
-                    </select>
-                </div>
-                <div class="field" id="schedulePathField">
-                    <label for="schedulePath">{{ t('automation_path') }}</label>
-                    <input id="schedulePath" name="path" type="text" dir="ltr" maxlength="500" autocomplete="off" spellcheck="false" placeholder="{{ t('automation_path_ph') }}">
-                </div>
-                <div class="field" id="scheduleFilterField" hidden>
-                    <label for="scheduleFilter">{{ t('automation_filter') }}</label>
-                    <input id="scheduleFilter" name="filter" type="text" dir="auto" maxlength="200" autocomplete="off" placeholder="{{ t('automation_filter_ph') }}">
-                </div>
-                <div class="field">
-                    <label for="scheduleName">{{ t('automation_name') }}</label>
-                    <input id="scheduleName" name="name" type="text" dir="auto" maxlength="120" autocomplete="off" placeholder="{{ t('automation_name_ph') }}">
-                </div>
-                <div class="field">
-                    <label for="schedulePrompt">{{ t('automation_prompt') }}</label>
-                    <textarea id="schedulePrompt" name="prompt" rows="3" maxlength="2000" dir="auto" placeholder="{{ t('automation_prompt_ph') }}"></textarea>
-                </div>
-                <div class="field">
-                    <label for="scheduleWorkspace">{{ t('automation_workspace') }}</label>
-                    <input id="scheduleWorkspace" name="workspace" type="text" dir="ltr" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="{{ t('automation_workspace_ph') }}">
-                </div>
-                <p class="drawer-note">{{ t('automation_placeholders') }}</p>
-                <button type="submit" class="auth-submit">
-                    <span>{{ t('automation_add') }}</span>
-                    <i class="bi bi-plus-lg" aria-hidden="true"></i>
-                </button>
-            </form>
-            <p class="section-label">{{ t('automation_jobs') }}</p>
-            <div class="automation-jobs" id="jobsList"></div>
-        </aside>
-
         <aside class="drawer drawer-right" id="settingsDrawer" aria-label="{{ t('settings_title') }}" aria-hidden="true">
             <div class="drawer-head">
                 <div>
@@ -338,28 +281,6 @@
                         </button>
                     </div>
                 </div>
-                <p class="section-label">{{ t('email_title') }}</p>
-                <p class="drawer-note">{{ t('email_note') }}</p>
-                <div class="field">
-                    <label for="emailAddress">{{ t('email_address') }}</label>
-                    <input id="emailAddress" name="email_address" type="email" dir="ltr" maxlength="200" autocomplete="off" spellcheck="false">
-                </div>
-                <div class="field">
-                    <label for="emailPassword">{{ t('email_password') }}</label>
-                    <input id="emailPassword" name="email_password" type="password" dir="ltr" maxlength="500" autocomplete="off" spellcheck="false">
-                </div>
-                <div class="field">
-                    <label for="imapHost">{{ t('email_imap_host') }}</label>
-                    <input id="imapHost" name="imap_host" type="text" dir="ltr" maxlength="200" autocomplete="off" spellcheck="false" placeholder="{{ t('email_imap_host_ph') }}">
-                </div>
-                <div class="field">
-                    <label for="imapPort">{{ t('email_imap_port') }}</label>
-                    <input id="imapPort" name="imap_port" type="number" dir="ltr" min="1" max="65535" value="993">
-                </div>
-                <button type="button" class="profile-save-btn" id="emailTestBtn">
-                    <i class="bi bi-envelope-check" aria-hidden="true"></i>
-                    <span>{{ t('email_test') }}</span>
-                </button>
                 <p class="drawer-note">{{ t('settings_note') }}</p>
                 <button type="submit" class="auth-submit">
                     <span>{{ t('save_settings') }}</span>
@@ -421,6 +342,6 @@
     <script>window.TOZ_LANG = {{ lang|tojson }}; window.TOZ_I18N = {{ js_i18n|tojson }};</script>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
-    <script type="module" src="{{ url_for('static', filename='js/app.js', v='29') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/app.js', v='30') }}"></script>
 </body>
 </html>

@@ -65,10 +65,6 @@ class UserSettings(db.Model):
     workspace = db.Column(db.String(1000), nullable=False, default="")
     effort = db.Column(db.String(16), nullable=False, default="medium")
     language = db.Column(db.String(8), nullable=False, default="en")
-    email_address = db.Column(db.String(200), nullable=False, default="")
-    email_password = db.Column(db.String(500), nullable=False, default="")
-    imap_host = db.Column(db.String(200), nullable=False, default="")
-    imap_port = db.Column(db.Integer, nullable=False, default=993)
     updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 
 
@@ -168,97 +164,6 @@ class Message(db.Model):
             ],
             "created_at": iso(self.created_at),
         }
-
-
-class Schedule(db.Model):
-    __tablename__ = "schedules"
-
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    name = db.Column(db.String(120), nullable=False, default="")
-    trigger = db.Column(db.String(16), nullable=False, default="file")
-    enabled = db.Column(db.Boolean, nullable=False, default=True)
-    workspace = db.Column(db.String(1000), nullable=False, default="")
-    prompt = db.Column(db.Text, nullable=False, default="")
-    config = db.Column(db.Text, nullable=False, default="{}")
-    state = db.Column(db.Text, nullable=False, default="{}")
-    last_run_at = db.Column(db.DateTime(timezone=True), nullable=True)
-    last_status = db.Column(db.String(16), nullable=False, default="")
-    last_error = db.Column(db.Text, nullable=False, default="")
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
-    updated_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
-
-
-def schedule_to_dict(row):
-    try:
-        config_data = json.loads(row.config or "{}")
-    except ValueError:
-        config_data = {}
-    try:
-        state_data = json.loads(row.state or "{}")
-    except ValueError:
-        state_data = {}
-    if not isinstance(config_data, dict):
-        config_data = {}
-    if not isinstance(state_data, dict):
-        state_data = {}
-    return {
-        "id": row.id,
-        "name": row.name,
-        "trigger": row.trigger,
-        "enabled": bool(row.enabled),
-        "workspace": row.workspace,
-        "prompt": row.prompt,
-        "config": config_data,
-        "last_run_at": iso(row.last_run_at),
-        "last_status": row.last_status or "",
-        "last_error": row.last_error or "",
-        "created_at": iso(row.created_at),
-        "updated_at": iso(row.updated_at),
-        "token": state_data.get("token", ""),
-    }
-
-
-class Job(db.Model):
-    __tablename__ = "jobs"
-
-    id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(
-        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    schedule_id = db.Column(db.Integer, nullable=True, index=True)
-    conversation_id = db.Column(db.Integer, nullable=True)
-    name = db.Column(db.String(160), nullable=False, default="")
-    source = db.Column(db.String(16), nullable=False, default="manual")
-    prompt = db.Column(db.Text, nullable=False, default="")
-    workspace = db.Column(db.String(1000), nullable=False, default="")
-    language = db.Column(db.String(8), nullable=False, default="en")
-    status = db.Column(db.String(16), nullable=False, default="queued")
-    error = db.Column(db.Text, nullable=False, default="")
-    result = db.Column(db.Text, nullable=False, default="")
-    created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
-    started_at = db.Column(db.DateTime(timezone=True), nullable=True)
-    finished_at = db.Column(db.DateTime(timezone=True), nullable=True)
-
-
-def job_to_dict(row):
-    return {
-        "id": row.id,
-        "schedule_id": row.schedule_id,
-        "conversation_id": row.conversation_id,
-        "name": row.name,
-        "source": row.source,
-        "prompt": row.prompt,
-        "workspace": row.workspace,
-        "status": row.status,
-        "error": row.error or "",
-        "result": row.result or "",
-        "created_at": iso(row.created_at),
-        "started_at": iso(row.started_at),
-        "finished_at": iso(row.finished_at),
-    }
 
 
 class QueuedPrompt(db.Model):

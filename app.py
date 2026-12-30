@@ -2,7 +2,6 @@
 import base64
 import json
 import os
-import secrets
 import shutil
 import signal
 import subprocess
@@ -29,16 +28,12 @@ from models import (
     Conversation,
     Message,
     QueuedPrompt,
-    Schedule,
-    Job,
-    schedule_to_dict,
-    job_to_dict,
     utcnow,
     iso,
     parse_attachments,
     conversation_workspace,
 )
-from services import automation, experience, facts, learning, memory
+from services import experience, facts, learning, memory
 from services.commands import parse_command, run_command
 from services.i18n import TRANSLATIONS, get_lang, t, translate
 from services.llm import ModelClient, ModelError, normalize_base_url
@@ -210,10 +205,6 @@ def load_settings(user_id):
         "model": (row.model if row else "") or config.DEFAULT_MODEL,
         "workspace": workspace,
         "effort": effort,
-        "email_address": (getattr(row, "email_address", "") if row else "") or "",
-        "email_password": (getattr(row, "email_password", "") if row else "") or "",
-        "imap_host": (getattr(row, "imap_host", "") if row else "") or "",
-        "imap_port": int((getattr(row, "imap_port", 0) if row else 0) or 993),
     }
 
 
@@ -228,10 +219,6 @@ def save_settings(user_id, values):
         "model",
         "workspace",
         "effort",
-        "email_address",
-        "email_password",
-        "imap_host",
-        "imap_port",
     ):
         if field in values:
             setattr(row, field, values[field])
@@ -362,15 +349,6 @@ def update_settings():
     workspace = os.path.abspath(os.path.expanduser(raw_workspace)) if raw_workspace else DATA_DIR
     if not os.path.isdir(workspace):
         return jsonify({"error": t("workspace_invalid")}), 400
-    email_address = str(payload.get("email_address", current.get("email_address", "")) or "").strip()[:200]
-    email_password = str(payload.get("email_password", current.get("email_password", "")) or "").strip()[:500]
-    imap_host = str(payload.get("imap_host", current.get("imap_host", "")) or "").strip()[:200]
-    try:
-        imap_port = int(payload.get("imap_port", current.get("imap_port", 993)) or 993)
-    except (TypeError, ValueError):
-        return jsonify({"error": t("email_port_invalid")}), 400
-    if imap_port < 1 or imap_port > 65535:
-        return jsonify({"error": t("email_port_invalid")}), 400
     saved = save_settings(
         LOCAL_USER_ID,
         {
@@ -379,10 +357,6 @@ def update_settings():
             "model": model,
             "workspace": workspace,
             "effort": effort,
-            "email_address": email_address,
-            "email_password": email_password,
-            "imap_host": imap_host,
-            "imap_port": imap_port,
         },
     )
     return jsonify(saved)
@@ -1364,7 +1338,6 @@ def stream_reply(conversation_id, history, lang, user_id):
         "drain_inbox": drain_inbox,
         "save_media": save_media,
         "is_cancelled": cancel_event.is_set,
-        "schedule": schedule_tool,
     }
     try:
         if not settings["base_url"] or not settings["model"]:
@@ -1796,747 +1769,6 @@ def handle_send_message(data):
         )
 
 
-SCHEDULE_TRIGGERS = ("file", "email", "webhook")
-JOB_CANCEL_EVENTS = {}
-JOB_CANCEL_LOCK = threading.Lock()
-AUTOMATION_STOP = threading.Event()
-AUTOMATION_LOCK = threading.Lock()
-AUTOMATION_STARTED = False
-
-
-def parse_json_field(text):
-    try:
-        value = json.loads(text or "{}")
-    except ValueError:
-        return {}
-    return value if isinstance(value, dict) else {}
-
-
-def parse_bool(value, default=False):
-    if isinstance(value, bool):
-        return value
-    if value is None:
-        return default
-    text = str(value).strip().lower()
-    if text in ("1", "true", "yes", "on"):
-        return True
-    if text in ("0", "false", "no", "off"):
-        return False
-    return default
-
-
-def recent_jobs(limit=30):
-    return (
-        Job.query.filter_by(user_id=LOCAL_USER_ID)
-        .order_by(Job.id.desc())
-        .limit(limit)
-        .all()
-    )
-
-
-def emit_jobs_updated():
-    try:
-        socketio.emit("jobs_updated", {"jobs": [job_to_dict(row) for row in recent_jobs(30)]})
-    except Exception:
-        pass
-
-
-def resolve_workspace(row):
-    raw = (row.workspace or "").strip()
-    if raw:
-        expanded = os.path.abspath(os.path.expanduser(raw))
-        if os.path.isdir(expanded):
-            return expanded
-    settings = load_settings(row.user_id)
-    if os.path.isdir(settings["workspace"]):
-        return settings["workspace"]
-    return DATA_DIR
-
-
-def build_trigger_config(trigger, payload, current=None):
-    current = current if isinstance(current, dict) else {}
-    if trigger == "file":
-        path = str(payload.get("path", current.get("path", "")) or "").strip()[:1000]
-        return {"path": path, "debounce": 5}
-    if trigger == "email":
-        return {"filter": str(payload.get("filter", current.get("filter", "")) or "").strip()[:200]}
-    if trigger == "webhook":
-        return {}
-    raise ValueError(t("schedule_bad_trigger"))
-
-
-def watch_folder_for(workspace, config_data, user_id=None):
-    base = (workspace or "").strip()
-    if not base:
-        base = load_settings(user_id or LOCAL_USER_ID)["workspace"]
-    raw = str(config_data.get("path") or "").strip()
-    if raw:
-        expanded = os.path.expanduser(raw)
-        target = expanded if os.path.isabs(expanded) else os.path.join(base, expanded)
-    else:
-        target = base
-    target = os.path.abspath(target)
-    if not os.path.isdir(target):
-        raise ValueError(t("schedule_path_missing"))
-    return target
-
-
-def watch_folder(row):
-    return watch_folder_for(row.workspace, parse_json_field(row.config), row.user_id)
-
-
-def init_file_schedule(row):
-    try:
-        snapshot = automation.file_snapshot(watch_folder(row))
-    except ValueError as exc:
-        row.last_status = "error"
-        row.last_error = str(exc)[:500]
-        row.updated_at = utcnow()
-        db.session.commit()
-        return
-    state = parse_json_field(row.state)
-    state.update({"files": snapshot, "pending": [], "last_change": None})
-    row.state = json.dumps(state, ensure_ascii=False)
-    row.last_error = ""
-    row.updated_at = utcnow()
-    db.session.commit()
-
-
-def default_schedule_name(prompt):
-    words = str(prompt or "").split()
-    name = " ".join(words[:6]).strip()[:120]
-    return name or t("schedule_default_name")
-
-
-def create_schedule(payload):
-    trigger = str(payload.get("trigger") or "file").strip().lower()
-    if trigger not in SCHEDULE_TRIGGERS:
-        raise ValueError(t("schedule_bad_trigger"))
-    name = str(payload.get("name") or "").strip()[:120]
-    prompt = str(payload.get("prompt") or "").strip()
-    if not prompt:
-        raise ValueError(t("schedule_need_prompt"))
-    if not name:
-        name = default_schedule_name(prompt)
-    workspace = str(payload.get("workspace") or "").strip()[:1000]
-    if workspace:
-        workspace = os.path.abspath(os.path.expanduser(workspace))
-        if not os.path.isdir(workspace):
-            raise ValueError(t("workspace_invalid"))
-    config_data = build_trigger_config(trigger, payload)
-    if trigger == "file":
-        watch_folder_for(workspace, config_data, LOCAL_USER_ID)
-    if trigger == "email":
-        try:
-            automation.email_config(load_settings(LOCAL_USER_ID))
-        except ValueError as exc:
-            raise ValueError(t("email_needed", error=str(exc)))
-    row = Schedule(
-        user_id=LOCAL_USER_ID,
-        name=name,
-        trigger=trigger,
-        enabled=parse_bool(payload.get("enabled", True), True),
-        workspace=workspace,
-        prompt=prompt,
-        config=json.dumps(config_data, ensure_ascii=False),
-        state="{}",
-    )
-    db.session.add(row)
-    db.session.flush()
-    state = {}
-    if trigger == "webhook":
-        state["token"] = secrets.token_urlsafe(16)
-    row.state = json.dumps(state, ensure_ascii=False)
-    db.session.commit()
-    if trigger == "file":
-        init_file_schedule(row)
-    return row
-
-
-def update_schedule(row, payload):
-    trigger = str(payload.get("trigger") or row.trigger).strip().lower()
-    if trigger not in SCHEDULE_TRIGGERS:
-        raise ValueError(t("schedule_bad_trigger"))
-    trigger_changed = trigger != row.trigger
-    old_config = parse_json_field(row.config)
-    old_workspace = row.workspace
-    name = str(payload.get("name", row.name) or "").strip()[:120] or row.name
-    prompt = str(payload.get("prompt", row.prompt) or "").strip()
-    if not prompt:
-        raise ValueError(t("schedule_need_prompt"))
-    workspace = str(payload.get("workspace", row.workspace) or "").strip()[:1000]
-    if workspace:
-        workspace = os.path.abspath(os.path.expanduser(workspace))
-        if not os.path.isdir(workspace):
-            raise ValueError(t("workspace_invalid"))
-    config_data = build_trigger_config(trigger, payload, old_config)
-    if trigger == "file":
-        watch_folder_for(workspace, config_data, row.user_id)
-    if trigger == "email":
-        try:
-            automation.email_config(load_settings(row.user_id))
-        except ValueError as exc:
-            raise ValueError(t("email_needed", error=str(exc)))
-    enabled = parse_bool(payload.get("enabled", row.enabled), row.enabled)
-    row.name = name
-    row.trigger = trigger
-    row.enabled = enabled
-    row.workspace = workspace
-    row.prompt = prompt
-    row.config = json.dumps(config_data, ensure_ascii=False)
-    state = parse_json_field(row.state)
-    if trigger_changed:
-        state = {}
-        if trigger == "webhook":
-            state["token"] = secrets.token_urlsafe(16)
-    row.state = json.dumps(state, ensure_ascii=False)
-    row.last_error = ""
-    row.updated_at = utcnow()
-    db.session.commit()
-    if trigger == "file" and (trigger_changed or old_config.get("path") != config_data.get("path") or old_workspace != workspace):
-        init_file_schedule(row)
-    return row
-
-
-def enqueue_job(schedule, prompt_text=None, source=None):
-    row_settings = db.session.get(UserSettings, schedule.user_id)
-    language = "en"
-    if row_settings is not None and row_settings.language in ("fa", "en"):
-        language = row_settings.language
-    job = Job(
-        user_id=schedule.user_id,
-        schedule_id=schedule.id,
-        name=schedule.name,
-        source=source or schedule.trigger,
-        prompt=prompt_text if prompt_text is not None else schedule.prompt,
-        workspace=resolve_workspace(schedule),
-        language=language,
-        status="queued",
-    )
-    db.session.add(job)
-    schedule.last_run_at = utcnow()
-    schedule.last_status = "queued"
-    schedule.last_error = ""
-    schedule.updated_at = utcnow()
-    db.session.commit()
-    emit_jobs_updated()
-    return job
-
-
-def schedule_active_job(schedule_id):
-    return Job.query.filter(
-        Job.schedule_id == schedule_id, Job.status.in_(("queued", "running"))
-    ).first()
-
-
-def poll_file(row, now):
-    config_data = parse_json_field(row.config)
-    state = parse_json_field(row.state)
-    try:
-        folder = watch_folder_for(row.workspace, config_data, row.user_id)
-        current = automation.file_snapshot(folder)
-    except ValueError as exc:
-        row.last_status = "error"
-        row.last_error = str(exc)[:500]
-        db.session.commit()
-        return
-    old = state.get("files")
-    if not isinstance(old, dict):
-        state.update({"files": current, "pending": [], "last_change": None})
-        row.state = json.dumps(state, ensure_ascii=False)
-        db.session.commit()
-        return
-    changes = automation.diff_snapshots(old, current)
-    pending = state.get("pending") if isinstance(state.get("pending"), list) else []
-    if changes:
-        for item in changes:
-            if item not in pending:
-                pending.append(item)
-        pending = pending[-100:]
-        state["files"] = current
-        state["pending"] = pending
-        state["last_change"] = now.isoformat()
-        row.state = json.dumps(state, ensure_ascii=False)
-        db.session.commit()
-    last_change = state.get("last_change")
-    if pending and last_change:
-        try:
-            changed_at = datetime.fromisoformat(last_change)
-            if changed_at.tzinfo is None:
-                changed_at = changed_at.replace(tzinfo=timezone.utc)
-        except ValueError:
-            changed_at = now
-        debounce = int(config_data.get("debounce") or 5)
-        if (now - changed_at).total_seconds() >= debounce:
-            changes_text = "\n".join(pending)
-            prompt_text = automation.render_template(row.prompt, {"changes": changes_text})
-            if "{changes}" not in row.prompt:
-                prompt_text = row.prompt + "\n\nChanged files:\n" + changes_text
-            state["pending"] = []
-            state["last_change"] = None
-            row.state = json.dumps(state, ensure_ascii=False)
-            if schedule_active_job(row.id) is None:
-                enqueue_job(row, prompt_text=prompt_text, source="file")
-            else:
-                row.last_status = "skipped"
-                row.updated_at = utcnow()
-                db.session.commit()
-
-
-def poll_email(row, now):
-    config_data = parse_json_field(row.config)
-    state = parse_json_field(row.state)
-    next_poll = state.get("next_poll")
-    if next_poll:
-        try:
-            when = datetime.fromisoformat(next_poll)
-            if when.tzinfo is None:
-                when = when.replace(tzinfo=timezone.utc)
-            if when > now:
-                return
-        except ValueError:
-            pass
-    settings = load_settings(row.user_id)
-    try:
-        if state.get("last_uid") is None:
-            baseline = automation.max_email_uid(settings)
-            state["last_uid"] = baseline
-            state["next_poll"] = (now + timedelta(seconds=config.EMAIL_POLL_SECONDS)).isoformat()
-            row.state = json.dumps(state, ensure_ascii=False)
-            db.session.commit()
-            return
-        emails, newest = automation.fetch_new_emails(
-            settings, int(state.get("last_uid") or 0), limit=3
-        )
-        state["last_uid"] = newest
-        state["next_poll"] = (now + timedelta(seconds=config.EMAIL_POLL_SECONDS)).isoformat()
-        row.state = json.dumps(state, ensure_ascii=False)
-        db.session.commit()
-        needle = str(config_data.get("filter") or "").strip().lower()
-        for mail in emails:
-            haystack = (mail["subject"] + " " + mail["from"] + " " + mail["body"]).lower()
-            if needle and needle not in haystack:
-                continue
-            values = {
-                "subject": mail["subject"],
-                "from": mail["from"],
-                "date": mail["date"],
-                "body": mail["body"],
-            }
-            prompt_text = automation.render_template(row.prompt, values)
-            if "{body}" not in row.prompt and "{subject}" not in row.prompt:
-                prompt_text += "\n\nFrom: {from}\nSubject: {subject}\n\n{body}".format(**values)
-            if schedule_active_job(row.id) is None:
-                enqueue_job(row, prompt_text=prompt_text, source="email")
-            else:
-                row.last_status = "skipped"
-                db.session.commit()
-    except Exception as exc:
-        state["next_poll"] = (now + timedelta(seconds=120)).isoformat()
-        row.state = json.dumps(state, ensure_ascii=False)
-        row.last_status = "error"
-        row.last_error = str(exc)[:500]
-        row.updated_at = utcnow()
-        db.session.commit()
-
-
-def automation_poll_once():
-    now = utcnow()
-    with app.app_context():
-        rows = Schedule.query.filter_by(user_id=LOCAL_USER_ID, enabled=True).all()
-        for row in rows:
-            if row.trigger == "file":
-                poll_file(row, now)
-            elif row.trigger == "email":
-                poll_email(row, now)
-
-
-def run_job(job_id):
-    with app.app_context():
-        job = db.session.get(Job, job_id)
-        if job is None or job.status != "queued":
-            return
-        job.status = "running"
-        job.started_at = utcnow()
-        schedule = db.session.get(Schedule, job.schedule_id) if job.schedule_id else None
-        if schedule is not None:
-            schedule.last_run_at = job.started_at
-            schedule.last_status = "running"
-            schedule.last_error = ""
-            schedule.updated_at = utcnow()
-        db.session.commit()
-        user_id = job.user_id
-        language = job.language if job.language in ("fa", "en") else "en"
-        workspace = job.workspace
-        prompt_text = job.prompt
-        name = job.name
-        emit_jobs_updated()
-    with JOB_CANCEL_LOCK:
-        cancel_event = JOB_CANCEL_EVENTS.setdefault(job_id, threading.Event())
-    started_at = time.monotonic()
-    pieces = []
-    media = []
-    usage = {"prompt_tokens": 0, "completion_tokens": 0}
-    status = "done"
-    error_text = ""
-    conversation_id = None
-    full = ""
-    try:
-        with app.app_context():
-            settings = load_settings(user_id)
-            if not workspace or not os.path.isdir(workspace):
-                workspace = settings["workspace"]
-            if not os.path.isdir(workspace):
-                workspace = DATA_DIR
-            settings = {**settings, "workspace": workspace}
-            conv = Conversation(
-                user_id=user_id,
-                title=generate_title(name or prompt_text, t("schedule_default_name")),
-                workspace=workspace,
-            )
-            db.session.add(conv)
-            db.session.flush()
-            conversation_id = conv.id
-            user_message = Message(conversation_id=conv.id, role="user", content=prompt_text)
-            db.session.add(user_message)
-            conv.updated_at = utcnow()
-            db.session.commit()
-            conv_payload = conv.to_dict(with_count=True)
-            todo_box = {"items": []}
-            try:
-                items = json.loads(conv.todos or "[]")
-                if isinstance(items, list):
-                    todo_box["items"] = items
-            except ValueError:
-                pass
-            row = db.session.get(Job, job_id)
-            if row is not None:
-                row.conversation_id = conv.id
-                db.session.commit()
-        socketio.emit("conversation_created", {"conversation": conv_payload})
-
-        def emit_noop(event):
-            if event.get("type") == "text":
-                pieces.append(event["delta"])
-
-        def approve(payload):
-            return False
-
-        def ask(question, options):
-            return "[no answer from user]"
-
-        def load_todos():
-            return list(todo_box["items"])
-
-        def save_todos(items):
-            with app.app_context():
-                conv_row = db.session.get(Conversation, conversation_id)
-                if conv_row is not None:
-                    conv_row.todos = json.dumps(items, ensure_ascii=False)
-                    db.session.commit()
-
-        def save_media(path, kind):
-            item = save_generated_media(conversation_id, path, kind)
-            if item is None:
-                return None
-            media.append(item)
-            return {**item, "url": "/api/" + item["file"]}
-
-        hooks = {
-            "approve": approve,
-            "ask": ask,
-            "load_todos": load_todos,
-            "save_todos": save_todos,
-            "save_media": save_media,
-            "is_cancelled": cancel_event.is_set,
-            "schedule": schedule_tool,
-        }
-        run_agent(settings, [{"role": "user", "content": prompt_text}], language, emit_noop, usage, hooks)
-        full = "".join(pieces).strip() or translate(language, "model_error")
-    except CancelledError:
-        status = "cancelled"
-        full = "".join(pieces).strip() or translate(language, "stopped")
-    except Exception as exc:
-        status = "failed"
-        error_text = str(exc)[:1000]
-        full = "".join(pieces).strip() or translate(language, "job_failed_note", error=error_text)
-    with JOB_CANCEL_LOCK:
-        JOB_CANCEL_EVENTS.pop(job_id, None)
-    duration_ms = int((time.monotonic() - started_at) * 1000)
-    with app.app_context():
-        job = db.session.get(Job, job_id)
-        if job is None:
-            return
-        if conversation_id is not None:
-            store_reply(
-                conversation_id,
-                "assistant",
-                full,
-                usage["prompt_tokens"],
-                usage["completion_tokens"],
-                attachments=media,
-                duration_ms=duration_ms,
-            )
-        job.status = status
-        job.error = error_text
-        job.result = full[:2000]
-        job.finished_at = utcnow()
-        if job.schedule_id:
-            schedule = db.session.get(Schedule, job.schedule_id)
-            if schedule is not None:
-                schedule.last_status = status
-                schedule.last_error = error_text
-                schedule.updated_at = utcnow()
-        db.session.commit()
-    emit_jobs_updated()
-
-
-def automation_poller_loop():
-    while not AUTOMATION_STOP.is_set():
-        try:
-            automation_poll_once()
-        except Exception:
-            pass
-        AUTOMATION_STOP.wait(config.AUTOMATION_POLL_SECONDS)
-
-
-def automation_runner_loop():
-    while not AUTOMATION_STOP.is_set():
-        job_id = None
-        try:
-            with app.app_context():
-                row = (
-                    Job.query.filter_by(user_id=LOCAL_USER_ID, status="queued")
-                    .order_by(Job.id.asc())
-                    .first()
-                )
-                if row is not None:
-                    job_id = row.id
-        except Exception:
-            job_id = None
-        if job_id is None:
-            AUTOMATION_STOP.wait(1)
-            continue
-        try:
-            run_job(job_id)
-        except Exception:
-            pass
-
-
-def start_automation():
-    global AUTOMATION_STARTED
-    with AUTOMATION_LOCK:
-        if AUTOMATION_STARTED:
-            return
-        AUTOMATION_STARTED = True
-        AUTOMATION_STOP.clear()
-    threading.Thread(target=automation_poller_loop, daemon=True, name="toz-poller").start()
-    threading.Thread(target=automation_runner_loop, daemon=True, name="toz-runner").start()
-
-
-def schedule_tool(args):
-    action = str(args.get("action") or "list").strip().lower()
-    with app.app_context():
-        if action in ("add", "create"):
-            payload = {
-                "name": args.get("name") or default_schedule_name(args.get("prompt") or ""),
-                "trigger": args.get("trigger") or "file",
-                "prompt": args.get("prompt") or "",
-                "workspace": args.get("workspace") or "",
-                "path": args.get("path") or "",
-                "filter": args.get("filter") or "",
-            }
-            row = create_schedule(payload)
-            if row.trigger == "webhook":
-                token = parse_json_field(row.state).get("token", "")
-                return f"schedule #{row.id} saved (webhook). POST to http://{config.HOST}:{config.PORT}/api/triggers/{token} to trigger it."
-            return f"schedule #{row.id} saved ({row.trigger})."
-        if action == "list":
-            rows = Schedule.query.filter_by(user_id=LOCAL_USER_ID).order_by(Schedule.id.asc()).all()
-            if not rows:
-                return "no schedules yet"
-            lines = []
-            for row in rows:
-                config_data = parse_json_field(row.config)
-                detail = config_data.get("path") or config_data.get("filter") or ""
-                if row.trigger == "webhook":
-                    token = parse_json_field(row.state).get("token", "")
-                    detail = f"http://{config.HOST}:{config.PORT}/api/triggers/{token}"
-                state = "on" if row.enabled else "off"
-                lines.append(
-                    f"#{row.id} [{state}] {row.trigger} {row.name} {detail} | last: {row.last_status or '-'} | prompt: {row.prompt[:120]}"
-                )
-            return "\n".join(lines)
-        if action in ("remove", "delete"):
-            try:
-                schedule_id = int(args.get("id"))
-            except (TypeError, ValueError):
-                raise ValueError("id is required")
-            row = Schedule.query.filter_by(id=schedule_id, user_id=LOCAL_USER_ID).first()
-            if row is None:
-                raise ValueError("schedule not found")
-            Job.query.filter_by(schedule_id=row.id).update({"schedule_id": None})
-            db.session.delete(row)
-            db.session.commit()
-            emit_jobs_updated()
-            return f"schedule #{schedule_id} removed."
-        if action in ("toggle", "enable", "disable"):
-            try:
-                schedule_id = int(args.get("id"))
-            except (TypeError, ValueError):
-                raise ValueError("id is required")
-            row = Schedule.query.filter_by(id=schedule_id, user_id=LOCAL_USER_ID).first()
-            if row is None:
-                raise ValueError("schedule not found")
-            if "enabled" in args and args.get("enabled") is not None:
-                enabled = parse_bool(args.get("enabled"), not row.enabled)
-            else:
-                enabled = action != "disable" if action in ("enable", "disable") else not row.enabled
-            row.enabled = enabled
-            row.updated_at = utcnow()
-            db.session.commit()
-            return f"schedule #{schedule_id} is now {'on' if enabled else 'off'}."
-        if action in ("run", "run_now"):
-            try:
-                schedule_id = int(args.get("id"))
-            except (TypeError, ValueError):
-                raise ValueError("id is required")
-            row = Schedule.query.filter_by(id=schedule_id, user_id=LOCAL_USER_ID).first()
-            if row is None:
-                raise ValueError("schedule not found")
-            job = enqueue_job(row, source="manual")
-            return f"job #{job.id} queued for schedule #{schedule_id}."
-        raise ValueError("action must be add, list, remove, toggle or run")
-
-
-@settings_bp.get("/api/schedules")
-def list_schedules():
-    rows = Schedule.query.filter_by(user_id=LOCAL_USER_ID).order_by(Schedule.id.asc()).all()
-    return jsonify({"schedules": [schedule_to_dict(row) for row in rows]})
-
-
-@settings_bp.post("/api/schedules")
-def api_create_schedule():
-    payload = request.get_json(silent=True) or {}
-    try:
-        row = create_schedule(payload)
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    return jsonify({"schedule": schedule_to_dict(row)}), 201
-
-
-@settings_bp.put("/api/schedules/<int:schedule_id>")
-def api_update_schedule(schedule_id):
-    row = Schedule.query.filter_by(id=schedule_id, user_id=LOCAL_USER_ID).first()
-    if row is None:
-        return jsonify({"error": t("schedule_not_found")}), 404
-    payload = request.get_json(silent=True) or {}
-    try:
-        updated = update_schedule(row, payload)
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    return jsonify({"schedule": schedule_to_dict(updated)})
-
-
-@settings_bp.delete("/api/schedules/<int:schedule_id>")
-def api_delete_schedule(schedule_id):
-    row = Schedule.query.filter_by(id=schedule_id, user_id=LOCAL_USER_ID).first()
-    if row is None:
-        return jsonify({"error": t("schedule_not_found")}), 404
-    Job.query.filter_by(schedule_id=row.id).update({"schedule_id": None})
-    db.session.delete(row)
-    db.session.commit()
-    emit_jobs_updated()
-    return jsonify({"deleted": schedule_id})
-
-
-@settings_bp.post("/api/schedules/<int:schedule_id>/run")
-def api_run_schedule(schedule_id):
-    row = Schedule.query.filter_by(id=schedule_id, user_id=LOCAL_USER_ID).first()
-    if row is None:
-        return jsonify({"error": t("schedule_not_found")}), 404
-    job = enqueue_job(row, source="manual")
-    return jsonify({"job": job_to_dict(job)}), 202
-
-
-@settings_bp.post("/api/triggers/<token>")
-def webhook_trigger(token):
-    rows = Schedule.query.filter_by(
-        user_id=LOCAL_USER_ID, trigger="webhook", enabled=True
-    ).all()
-    row = next((item for item in rows if parse_json_field(item.state).get("token") == token), None)
-    if row is None:
-        return jsonify({"error": t("schedule_not_found")}), 404
-    payload = request.get_json(silent=True)
-    if isinstance(payload, dict):
-        message = json.dumps(payload, ensure_ascii=False)[: config.WEBHOOK_BODY_CHARS]
-    else:
-        message = (request.get_data(as_text=True) or "").strip()[: config.WEBHOOK_BODY_CHARS]
-    if not message:
-        message = "(empty message)"
-    prompt_text = automation.render_template(row.prompt, {"message": message})
-    if "{message}" not in row.prompt:
-        prompt_text = row.prompt + "\n\nMessage:\n" + message
-    job = enqueue_job(row, prompt_text=prompt_text, source="webhook")
-    return jsonify({"job": job_to_dict(job)}), 202
-
-
-@settings_bp.get("/api/jobs")
-def list_jobs():
-    return jsonify({"jobs": [job_to_dict(row) for row in recent_jobs(50)]})
-
-
-@settings_bp.post("/api/jobs/<int:job_id>/cancel")
-def cancel_job(job_id):
-    row = Job.query.filter_by(id=job_id, user_id=LOCAL_USER_ID).first()
-    if row is None:
-        return jsonify({"error": t("job_not_found")}), 404
-    if row.status == "queued":
-        row.status = "cancelled"
-        row.finished_at = utcnow()
-        if row.schedule_id:
-            schedule = db.session.get(Schedule, row.schedule_id)
-            if schedule is not None:
-                schedule.last_status = "cancelled"
-        db.session.commit()
-    elif row.status == "running":
-        with JOB_CANCEL_LOCK:
-            JOB_CANCEL_EVENTS.setdefault(job_id, threading.Event()).set()
-    emit_jobs_updated()
-    return jsonify({"job": job_to_dict(row)})
-
-
-@settings_bp.delete("/api/jobs/<int:job_id>")
-def delete_job(job_id):
-    row = Job.query.filter_by(id=job_id, user_id=LOCAL_USER_ID).first()
-    if row is None:
-        return jsonify({"error": t("job_not_found")}), 404
-    if row.status in ("queued", "running"):
-        return jsonify({"error": t("job_active")}), 400
-    db.session.delete(row)
-    db.session.commit()
-    emit_jobs_updated()
-    return jsonify({"deleted": job_id})
-
-
-@settings_bp.post("/api/email/test")
-def test_email():
-    payload = request.get_json(silent=True) or {}
-    current = load_settings(LOCAL_USER_ID)
-    settings = {
-        **current,
-        "email_address": payload.get("email_address", current["email_address"]),
-        "email_password": payload.get("email_password", current["email_password"]),
-        "imap_host": payload.get("imap_host", current["imap_host"]),
-        "imap_port": payload.get("imap_port", current["imap_port"]),
-    }
-    try:
-        info = automation.email_status(settings)
-    except Exception as exc:
-        return jsonify({"error": t("email_test_failed", error=str(exc))}), 400
-    return jsonify({"ok": True, **info})
-
-
 def ensure_schema():
     inspector = sa_inspect(db.engine)
     settings_columns = {col["name"] for col in inspector.get_columns("user_settings")}
@@ -2546,22 +1778,16 @@ def ensure_schema():
                 text("ALTER TABLE user_settings ADD COLUMN effort VARCHAR(16) NOT NULL DEFAULT 'medium'")
             )
     with db.engine.begin() as connection:
-        if "email_address" not in settings_columns:
-            connection.execute(
-                text("ALTER TABLE user_settings ADD COLUMN email_address VARCHAR(200) NOT NULL DEFAULT ''")
-            )
-        if "email_password" not in settings_columns:
-            connection.execute(
-                text("ALTER TABLE user_settings ADD COLUMN email_password VARCHAR(500) NOT NULL DEFAULT ''")
-            )
-        if "imap_host" not in settings_columns:
-            connection.execute(
-                text("ALTER TABLE user_settings ADD COLUMN imap_host VARCHAR(200) NOT NULL DEFAULT ''")
-            )
-        if "imap_port" not in settings_columns:
-            connection.execute(
-                text("ALTER TABLE user_settings ADD COLUMN imap_port INTEGER NOT NULL DEFAULT 993")
-            )
+        connection.execute(text("DROP TABLE IF EXISTS jobs"))
+        connection.execute(text("DROP TABLE IF EXISTS schedules"))
+        if "email_address" in settings_columns:
+            connection.execute(text("UPDATE user_settings SET email_address = ''"))
+        if "email_password" in settings_columns:
+            connection.execute(text("UPDATE user_settings SET email_password = ''"))
+        if "imap_host" in settings_columns:
+            connection.execute(text("UPDATE user_settings SET imap_host = ''"))
+        if "imap_port" in settings_columns:
+            connection.execute(text("UPDATE user_settings SET imap_port = 993"))
     conversation_columns = {col["name"] for col in inspector.get_columns("conversations")}
     if "workspace" not in conversation_columns:
         with db.engine.begin() as connection:
@@ -2601,11 +1827,6 @@ def ensure_schema():
             connection.execute(
                 text("ALTER TABLE messages ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0")
             )
-        connection.execute(
-            text("UPDATE jobs SET schedule_id = NULL WHERE schedule_id IN (SELECT id FROM schedules WHERE trigger = 'cron')")
-        )
-        connection.execute(text("DELETE FROM jobs WHERE source = 'cron'"))
-        connection.execute(text("DELETE FROM schedules WHERE trigger = 'cron'"))
 
 
 app.register_blueprint(main_bp)
@@ -2621,7 +1842,6 @@ with app.app_context():
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    start_automation()
     socketio.run(
         app,
         host=config.HOST,
