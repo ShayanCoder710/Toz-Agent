@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="static/images/icon.png" alt="توز" width="180">
+</p>
+
 # توز
 
 [English](README.md) | فارسی

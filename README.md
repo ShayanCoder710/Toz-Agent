@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="static/images/icon.png" alt="Toz" width="180">
+</p>
+
 # Toz
 
 [فارسی](README.fa.md) | English
