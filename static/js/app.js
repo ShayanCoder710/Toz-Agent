@@ -834,9 +834,12 @@ function autoGrow() {
 
 const KNIGHT_FRAMES = ["front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left", "iso"];
 const KNIGHT_WALK = {
-    right: ["right", "front-right"],
-    left: ["left", "front-left"],
+    right: ["front-right", "right", "back-right", "right"],
+    left: ["front-left", "left", "back-left", "left"],
 };
+const KNIGHT_STEP = 0.16;
+const KNIGHT_SPEED = 54;
+const KNIGHT_TURN = 0.26;
 const knight = {
     root: null,
     img: null,
@@ -849,6 +852,7 @@ const knight = {
     pause: 1.2,
     clock: 0,
     step: 0,
+    turn: 0,
     last: 0,
 };
 
@@ -863,40 +867,57 @@ function setKnightMode(mode) {
     knight.mode = mode;
     knight.root.classList.toggle("is-idle", mode === "idle");
     knight.root.classList.toggle("is-walk", mode === "walk");
+    knight.root.classList.toggle("is-turn", mode === "turn");
     knight.root.classList.toggle("is-work", mode === "work");
     if (mode === "work") setKnightFrame("iso");
-    else if (mode === "idle") setKnightFrame("front");
+    if (mode !== "walk" && mode !== "turn" && knight.img) knight.img.style.transform = "";
+}
+
+function knightPose(x, y, rot, sx, sy) {
+    if (!knight.img) return;
+    knight.img.style.transform = `translate(-50%, ${y.toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
 }
 
 function knightTick(now) {
     if (!knight.root) return;
     const dt = Math.min(0.05, Math.max(0, (now - knight.last) / 1000));
     knight.last = now;
+    const box = el.composer.querySelector(".composer-box");
+    const max = Math.max(24, (box ? box.clientWidth : 0) - knight.width - 8);
     if (state.activeId && state.running.has(state.activeId)) {
         setKnightMode("work");
+    } else if (knight.turn > 0) {
+        knight.turn = Math.max(0, knight.turn - dt);
+        const p = 1 - knight.turn / KNIGHT_TURN;
+        const facing = p < 0.5 ? -knight.dir : knight.dir;
+        setKnightFrame(facing > 0 ? "front-right" : "front-left");
+        setKnightMode("turn");
+        const squeeze = Math.abs(Math.cos(Math.PI * p));
+        knightPose(knight.x, 2 * squeeze, 0, 0.25 + 0.75 * squeeze, 1 + 0.07 * (1 - squeeze));
+        if (knight.turn === 0) knight.pause = 1.2 + Math.random() * 2.4;
     } else if (knight.pause > 0) {
         knight.pause -= dt;
+        setKnightFrame(knight.dir > 0 ? "front-right" : "front-left");
         setKnightMode("idle");
     } else {
-        const box = el.composer.querySelector(".composer-box");
-        const max = Math.max(24, (box ? box.clientWidth : 0) - knight.width - 8);
-        knight.x += knight.dir * 46 * dt;
-        if (knight.x >= max) {
-            knight.x = max;
-            knight.dir = -1;
-            knight.pause = 2 + Math.random() * 2.5;
-        } else if (knight.x <= 8) {
-            knight.x = 8;
-            knight.dir = 1;
-            knight.pause = 1.2 + Math.random() * 2;
-        }
-        setKnightMode("walk");
-        const cycle = KNIGHT_WALK[knight.dir > 0 ? "right" : "left"];
-        knight.clock += dt;
-        if (knight.clock >= 0.22) {
+        knight.x += knight.dir * KNIGHT_SPEED * dt;
+        if (knight.x >= max || knight.x <= 8) {
+            knight.x = Math.min(max, Math.max(8, knight.x));
+            knight.dir *= -1;
+            knight.turn = KNIGHT_TURN;
             knight.clock = 0;
-            knight.step = (knight.step + 1) % cycle.length;
-            setKnightFrame(cycle[knight.step]);
+        } else {
+            setKnightMode("walk");
+            const cycle = KNIGHT_WALK[knight.dir > 0 ? "right" : "left"];
+            knight.clock += dt;
+            if (knight.clock >= KNIGHT_STEP) {
+                knight.clock -= KNIGHT_STEP;
+                knight.step = (knight.step + 1) % cycle.length;
+                setKnightFrame(cycle[knight.step]);
+            }
+            const p = knight.clock / KNIGHT_STEP;
+            const lift = Math.sin(Math.PI * p);
+            knightPose(knight.x, -5 * lift, knight.dir * (1.2 + 2.4 * lift), 1 - 0.035 * lift, 1 + 0.055 * lift);
         }
     }
     knight.root.style.left = knight.x.toFixed(1) + "px";
