@@ -2,6 +2,7 @@ import base64
 import difflib
 import fnmatch
 import html
+import inspect
 import json
 import os
 import re
@@ -1577,6 +1578,13 @@ SESSION_HANDLERS = {
 }
 
 
+def _takes_session(handler):
+    try:
+        return "session" in inspect.signature(handler).parameters
+    except (TypeError, ValueError):
+        return True
+
+
 def execute_tool(root, name, arguments, session=None):
     args = arguments if isinstance(arguments, dict) else {}
     handler = HANDLERS.get(name)
@@ -1585,9 +1593,9 @@ def execute_tool(root, name, arguments, session=None):
         return False, f"error: unknown tool {name}", [], "", []
     try:
         if handler is not None:
-            try:
+            if _takes_session(handler):
                 result = handler(root, args, session)
-            except TypeError:
+            else:
                 result = handler(root, args)
         else:
             result = session_handler(root, args, session)

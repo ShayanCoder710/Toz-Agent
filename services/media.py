@@ -280,7 +280,10 @@ def generate_image(settings, prompt, size="", model=""):
                     payload["ratio"] = text
                 else:
                     payload["size"] = _image_tier(text)
-                payload["extra_body"] = {"response_format": "url"}
+                # Request b64_json so the image bytes arrive in the API
+                # response itself; "url" would force a second download from
+                # a separate host, which may be unreachable.
+                payload["extra_body"] = {"response_format": "b64_json"}
             elif size:
                 payload["size"] = size
             with client._open("/images/generations", payload) as response:

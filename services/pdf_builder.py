@@ -397,7 +397,7 @@ def _pdf_styles(spec):
 
 def _image_flowable(block, content_width, content_height):
     from reportlab.lib.utils import ImageReader
-    from reportlab.platypus import Image, KeepTogether
+    from reportlab.platypus import Image
 
     path = block["path"]
     try:
@@ -423,7 +423,6 @@ def _image_flowable(block, content_width, content_height):
 
 def _render_blocks(blocks, spec, styles, rtl_right, ltr_left, ta_center, content_width, content_height):
     from reportlab.lib import colors
-    from reportlab.lib.styles import ParagraphStyle
     from reportlab.platypus import (
         KeepTogether,
         PageBreak,

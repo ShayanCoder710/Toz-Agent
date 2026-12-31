@@ -11,7 +11,7 @@ from . import experience, memory
 class CancelledError(Exception):
     pass
 from .i18n import translate
-from .llm import ModelClient, ModelError
+from .llm import ModelClient
 from .tools import TOOL_SPECS, dangerous_reason, execute_tool, truncate, workspace_root
 
 SYSTEM_PROMPT = """You are Toz, an AI agent on the user's computer. You work inside one project folder and use tools to inspect files, change code, run commands and look at images.

@@ -841,6 +841,7 @@ for (let i = 0; i < KNIGHT_RUN.count; i += 1) KNIGHT_FRAMES.push(`run-${i}`);
 const knight = {
     root: null,
     img: null,
+    box: null,
     frames: {},
     frame: "",
     mode: "",
@@ -881,8 +882,7 @@ function knightTick(now) {
     if (!knight.root) return;
     const dt = Math.min(0.05, Math.max(0, (now - knight.last) / 1000));
     knight.last = now;
-    const box = el.composer.querySelector(".composer-box");
-    const max = Math.max(KNIGHT_HALF + 4, (box ? box.clientWidth : 0) - KNIGHT_HALF - 4);
+    const max = Math.max(KNIGHT_HALF + 4, (knight.box ? knight.box.clientWidth : 0) - KNIGHT_HALF - 4);
     if (state.activeId && state.running.has(state.activeId)) {
         setKnightMode("work");
     } else if (knight.flip > 0) {
@@ -920,6 +920,7 @@ function knightTick(now) {
 function initKnight() {
     knight.root = el.knight;
     knight.img = el.knightSprite;
+    knight.box = el.composer.querySelector(".composer-box");
     if (!knight.root || !knight.img) return;
     for (const name of KNIGHT_FRAMES) {
         const img = new Image();
@@ -1091,6 +1092,7 @@ function showBusyConfirm(content, attachments = []) {
     later.type = "button";
     later.className = "ask-btn";
     later.textContent = tr("busy_queue");
+    if (attachments.length) later.hidden = true;
     const cancel = document.createElement("button");
     cancel.type = "button";
     cancel.className = "ask-btn is-no";
@@ -1759,6 +1761,8 @@ function handleStreamChunk({ conversation_id, delta }) {
 
 function handleStreamEnd({ conversation_id, message }) {
     state.running.delete(conversation_id);
+    state.pendingAsks.delete(conversation_id);
+    refreshAskDock();
     if (conversation_id !== state.activeId) return;
     state.streaming = false;
     state.streamBody = null;

@@ -4,7 +4,6 @@ import json
 import os
 import shutil
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -29,15 +28,13 @@ from models import (
     Message,
     QueuedPrompt,
     utcnow,
-    iso,
-    parse_attachments,
     conversation_workspace,
 )
 from services import experience, facts, learning, memory
 from services.commands import parse_command, run_command
 from services.i18n import TRANSLATIONS, get_lang, t, translate
 from services.llm import ModelClient, ModelError, normalize_base_url
-from services.tools import TOOL_SPECS, ToolError
+from services.tools import ToolError
 
 DATA_DIR = str(config.DATA_DIR)
 os.makedirs(os.path.join(DATA_DIR, "instance"), exist_ok=True)
@@ -62,10 +59,6 @@ CONV_LOCKS = {}
 CONV_LOCKS_LOCK = threading.Lock()
 
 
-def utcnow():
-    return datetime.now(timezone.utc)
-
-
 MIME_EXT = {
     "image/png": ".png",
     "image/jpeg": ".jpg",
@@ -85,16 +78,6 @@ SERVED_MIME = {
     ".mov": "video/quicktime",
     ".pdf": "application/pdf",
 }
-
-
-def parse_attachments(raw):
-    try:
-        items = json.loads(raw or "[]")
-    except ValueError:
-        return []
-    if not isinstance(items, list):
-        return []
-    return [item for item in items if isinstance(item, dict) and item.get("file")]
 
 
 def attachment_path(rel):
@@ -164,20 +147,6 @@ def save_generated_media(conversation_id, path, kind="image"):
         "size": target.stat().st_size,
         "kind": media_kind,
     }
-
-
-def conversation_workspace(conv):
-    path = (conv.workspace or "").strip() or config.DEFAULT_WORKSPACE
-    path = os.path.abspath(os.path.expanduser(path))
-    return path if os.path.isdir(path) else DATA_DIR
-
-
-def iso(value):
-    if value is None:
-        return None
-    if value.tzinfo is None:
-        value = value.replace(tzinfo=timezone.utc)
-    return value.isoformat()
 
 
 def safe_next_path(target):
@@ -598,6 +567,10 @@ def delete_conversation(conversation_id):
     conv = owned_conversation(conversation_id)
     if conv is None:
         return jsonify({"error": t("conv_not_found")}), 404
+    with CANCEL_LOCK:
+        event = CANCEL_EVENTS.get(conversation_id)
+    if event is not None:
+        event.set()
     QueuedPrompt.query.filter_by(conversation_id=conversation_id).delete(synchronize_session=False)
     db.session.delete(conv)
     db.session.commit()
@@ -672,18 +645,14 @@ def user_stats(user_id):
         )
         totals = []
         for row in rows:
-            try:
-                tokens = (row.prompt_tokens or 0) + (row.completion_tokens or 0)
-                if tokens > 0 and tokens < 2**31:  # Reasonable upper bound
-                    totals.append(tokens)
-            except (TypeError, OverflowError):
-                continue
-        totals = [value for value in totals if value > 0]
+            tokens = (row.prompt_tokens or 0) + (row.completion_tokens or 0)
+            if tokens > 0 and tokens < 2**31:
+                totals.append(tokens)
         if not totals:
             return None
         return round(sum(totals) / len(totals))
 
-    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    now = datetime.now(timezone.utc)
     avg_week = window_avg(now - timedelta(days=7), now + timedelta(days=1))
     avg_prev = window_avg(now - timedelta(days=14), now - timedelta(days=7))
     today_key = today.isoformat()
@@ -1633,7 +1602,7 @@ def handle_send_message(data):
 
     lang = get_lang()
     queue_text = None
-    if content.startswith("/q ") or content.startswith("/q\n"):
+    if content.startswith(("/q ", "/q\n")):
         queue_text = content[2:].strip()
         if not queue_text:
             emit("error_message", {"message": t("queue_empty")})
