@@ -833,7 +833,8 @@ function autoGrow() {
 }
 
 const KNIGHT_RUN = { count: 8, step: 0.09 };
-const KNIGHT_SHOOT = { count: 4, step: 0.26 };
+const KNIGHT_SHOOT = { count: 4, step: 0.14, rest: 0.42 };
+const KNIGHT_BURST = 8;
 const KNIGHT_SPEED = 78;
 const KNIGHT_FLIP = 0.18;
 const KNIGHT_FRAMES = ["idle"];
@@ -853,6 +854,7 @@ const knight = {
     runStep: 0,
     shootClock: 0,
     shootStep: 0,
+    burst: 0,
     flip: 0,
     last: 0,
 };
@@ -869,6 +871,7 @@ function setKnightMode(mode) {
     knight.root.classList.toggle("is-idle", mode === "idle");
     knight.root.classList.toggle("is-walk", mode === "walk");
     knight.root.classList.toggle("is-turn", mode === "turn");
+    knight.root.classList.toggle("is-shoot", mode === "shoot");
     knight.root.classList.toggle("is-work", mode === "work");
     if (mode === "idle") setKnightFrame("idle");
     if (mode === "idle" && knight.img) knight.img.style.transform = "";
@@ -889,8 +892,9 @@ function knightTick(now) {
         setKnightMode("work");
         setKnightFrame(`shoot-${knight.shootStep}`);
         knight.shootClock += dt;
-        if (knight.shootClock >= KNIGHT_SHOOT.step) {
-            knight.shootClock -= KNIGHT_SHOOT.step;
+        const hold = knight.shootStep === KNIGHT_SHOOT.count - 1 ? KNIGHT_SHOOT.rest : KNIGHT_SHOOT.step;
+        if (knight.shootClock >= hold) {
+            knight.shootClock -= hold;
             knight.shootStep = (knight.shootStep + 1) % KNIGHT_SHOOT.count;
         }
         knightPose(knight.x, 0, 0, knight.dir, 1);
@@ -901,9 +905,25 @@ function knightTick(now) {
         setKnightFrame("idle");
         knightPose(knight.x, 0, 0, -knight.dir * Math.cos(Math.PI * p), 1);
         if (knight.flip === 0) knight.pause = 1 + Math.random() * 2.6;
+    } else if (knight.burst > 0) {
+        setKnightMode("shoot");
+        setKnightFrame(`shoot-${knight.shootStep}`);
+        knight.shootClock += dt;
+        if (knight.shootClock >= KNIGHT_SHOOT.step) {
+            knight.shootClock -= KNIGHT_SHOOT.step;
+            knight.burst -= 1;
+            knight.shootStep = (knight.shootStep + 1) % KNIGHT_SHOOT.count;
+            if (knight.burst === 0) knight.pause = 0.7;
+        }
+        knightPose(knight.x, 0, 0, knight.dir, 1);
     } else if (knight.pause > 0) {
         knight.pause -= dt;
         setKnightMode("idle");
+        if (knight.pause <= 0 && Math.random() < 0.55) {
+            knight.burst = KNIGHT_BURST;
+            knight.shootStep = 0;
+            knight.shootClock = 0;
+        }
     } else {
         knight.x += knight.dir * KNIGHT_SPEED * dt;
         if (knight.x >= max || knight.x <= 8) {
@@ -911,6 +931,7 @@ function knightTick(now) {
             knight.dir *= -1;
             knight.flip = KNIGHT_FLIP;
             knight.runClock = 0;
+            knight.burst = 0;
         } else {
             setKnightMode("walk");
             setKnightFrame(`run-${knight.runStep}`);
