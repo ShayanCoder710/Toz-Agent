@@ -693,15 +693,29 @@ html[dir="ltr"] .empty-greeting {
     user-select: none;
 }
 
+.knight::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: 1px;
+    width: 24px;
+    height: 5px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0) 70%);
+    transform: translateX(-50%);
+    z-index: 0;
+}
+
 .knight-sprite {
     position: absolute;
     left: 0;
     bottom: 0;
+    z-index: 1;
     height: 46px;
     width: auto;
     transform: translateX(-50%);
     transform-origin: 50% 100%;
-    filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.45));
+    filter: drop-shadow(0 0 4px rgba(56, 152, 255, 0.35)) drop-shadow(0 5px 8px rgba(0, 0, 0, 0.45));
     animation: knight-breathe 3.2s ease-in-out infinite;
 }
 
@@ -709,6 +723,10 @@ html[dir="ltr"] .empty-greeting {
 .knight.is-turn .knight-sprite,
 .knight.is-work .knight-sprite {
     animation: none;
+}
+
+.knight.is-work .knight-sprite {
+    filter: drop-shadow(0 0 7px rgba(56, 152, 255, 0.6)) drop-shadow(0 5px 8px rgba(0, 0, 0, 0.45));
 }
 
 .knight-dots {
