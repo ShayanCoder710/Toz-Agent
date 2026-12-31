@@ -833,13 +833,10 @@ function autoGrow() {
 }
 
 const KNIGHT_RUN = { count: 8, step: 0.09 };
-const KNIGHT_SHOOT = { draw: 0.16, aim: 0.26 };
-const KNIGHT_BURST = 2;
 const KNIGHT_SPEED = 78;
 const KNIGHT_FLIP = 0.18;
-const KNIGHT_ARROW_SPEED = 460;
-const KNIGHT_ARROW_LIFE = 0.65;
-const KNIGHT_FRAMES = ["idle", "idle-left", "shoot-0", "shoot-1", "arrow"];
+const KNIGHT_HALF = 28;
+const KNIGHT_FRAMES = ["idle", "idle-left"];
 for (let i = 0; i < KNIGHT_RUN.count; i += 1) KNIGHT_FRAMES.push(`run-${i}`);
 const knight = {
     root: null,
@@ -847,17 +844,12 @@ const knight = {
     frames: {},
     frame: "",
     mode: "",
-    x: 30,
+    x: KNIGHT_HALF,
     dir: 1,
-    width: 46,
     pause: 1.2,
     runClock: 0,
     runStep: 0,
-    shootClock: 0,
-    shootStep: 0,
-    burst: 0,
     flip: 0,
-    arrows: [],
     last: 0,
 };
 
@@ -873,9 +865,8 @@ function setKnightMode(mode) {
     knight.root.classList.toggle("is-idle", mode === "idle");
     knight.root.classList.toggle("is-walk", mode === "walk");
     knight.root.classList.toggle("is-turn", mode === "turn");
-    knight.root.classList.toggle("is-shoot", mode === "shoot");
     knight.root.classList.toggle("is-work", mode === "work");
-    if (mode === "idle") {
+    if (mode === "idle" || mode === "work") {
         setKnightFrame(knight.dir > 0 ? "idle" : "idle-left");
         if (knight.img) knight.img.style.transform = "";
     }
@@ -886,100 +877,31 @@ function knightPose(x, y, rot, sx, sy) {
     knight.img.style.transform = `translate(-50%, ${y.toFixed(2)}px) rotate(${rot.toFixed(2)}deg) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`;
 }
 
-function fireKnightArrow(box) {
-    if (!box || !knight.frames.arrow) return;
-    const img = new Image();
-    img.src = knight.frames.arrow;
-    img.alt = "";
-    img.className = "knight-arrow";
-    box.appendChild(img);
-    knight.arrows.push({ el: img, x: knight.x + knight.dir * 24, y: 21, dir: knight.dir, age: 0 });
-    const flash = document.createElement("span");
-    flash.className = "knight-flash";
-    flash.style.left = (knight.x + knight.dir * 22).toFixed(1) + "px";
-    box.appendChild(flash);
-    setTimeout(() => flash.remove(), 220);
-}
-
-function knightArrowTick(dt, box) {
-    if (!box) return;
-    const width = box.clientWidth;
-    for (let i = knight.arrows.length - 1; i >= 0; i -= 1) {
-        const a = knight.arrows[i];
-        a.age += dt;
-        a.x += a.dir * KNIGHT_ARROW_SPEED * dt;
-        a.y -= 14 * dt;
-        const left = Math.max(0, (KNIGHT_ARROW_LIFE - a.age) / 0.16);
-        a.el.style.left = a.x.toFixed(1) + "px";
-        a.el.style.bottom = a.y.toFixed(1) + "px";
-        a.el.style.opacity = Math.min(1, left).toFixed(2);
-        a.el.style.transform = `scaleX(${a.dir})`;
-        if (a.age >= KNIGHT_ARROW_LIFE || a.x < -80 || a.x > width + 80) {
-            a.el.remove();
-            knight.arrows.splice(i, 1);
-        }
-    }
-}
-
-function knightShootTick(dt, box) {
-    knight.shootClock += dt;
-    const hold = knight.shootStep === 0 ? KNIGHT_SHOOT.draw : KNIGHT_SHOOT.aim;
-    if (knight.shootClock >= hold) {
-        knight.shootClock -= hold;
-        if (knight.shootStep === 0) {
-            knight.shootStep = 1;
-        } else {
-            knight.shootStep = 0;
-            fireKnightArrow(box);
-            if (knight.burst > 0) {
-                knight.burst -= 1;
-                if (knight.burst === 0) {
-                    knight.pause = 0.7;
-                    knight.shootClock = 0;
-                }
-            }
-        }
-    }
-    setKnightFrame(knight.shootStep === 0 ? "shoot-0" : "shoot-1");
-    knightPose(knight.x, 0, 0, knight.dir, 1);
-}
-
 function knightTick(now) {
     if (!knight.root) return;
     const dt = Math.min(0.05, Math.max(0, (now - knight.last) / 1000));
     knight.last = now;
     const box = el.composer.querySelector(".composer-box");
-    const max = Math.max(24, (box ? box.clientWidth : 0) - knight.width - 8);
-    knightArrowTick(dt, box);
+    const max = Math.max(KNIGHT_HALF + 4, (box ? box.clientWidth : 0) - KNIGHT_HALF - 4);
     if (state.activeId && state.running.has(state.activeId)) {
         setKnightMode("work");
-        knightShootTick(dt, box);
     } else if (knight.flip > 0) {
         knight.flip = Math.max(0, knight.flip - dt);
         const p = 1 - knight.flip / KNIGHT_FLIP;
         setKnightMode("turn");
-        setKnightFrame("idle");
+        setKnightFrame(knight.dir > 0 ? "idle-left" : "idle");
         knightPose(knight.x, 0, 0, -knight.dir * Math.cos(Math.PI * p), 1);
         if (knight.flip === 0) knight.pause = 1 + Math.random() * 2.6;
-    } else if (knight.burst > 0) {
-        setKnightMode("shoot");
-        knightShootTick(dt, box);
     } else if (knight.pause > 0) {
         knight.pause -= dt;
         setKnightMode("idle");
-        if (knight.pause <= 0 && Math.random() < 0.6) {
-            knight.burst = KNIGHT_BURST;
-            knight.shootStep = 0;
-            knight.shootClock = 0;
-        }
     } else {
         knight.x += knight.dir * KNIGHT_SPEED * dt;
-        if (knight.x >= max || knight.x <= 8) {
-            knight.x = Math.min(max, Math.max(8, knight.x));
+        if (knight.x >= max || knight.x <= KNIGHT_HALF) {
+            knight.x = Math.min(max, Math.max(KNIGHT_HALF, knight.x));
             knight.dir *= -1;
             knight.flip = KNIGHT_FLIP;
             knight.runClock = 0;
-            knight.burst = 0;
         } else {
             setKnightMode("walk");
             setKnightFrame(`run-${knight.runStep}`);

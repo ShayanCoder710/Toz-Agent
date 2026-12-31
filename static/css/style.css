@@ -706,46 +706,8 @@ html[dir="ltr"] .empty-greeting {
 }
 
 .knight.is-walk .knight-sprite,
-.knight.is-turn .knight-sprite,
-.knight.is-shoot .knight-sprite,
-.knight.is-work .knight-sprite {
+.knight.is-turn .knight-sprite {
     animation: none;
-}
-
-.knight-arrow {
-    position: absolute;
-    z-index: 3;
-    height: 15px;
-    width: auto;
-    pointer-events: none;
-    user-select: none;
-    transform-origin: 50% 50%;
-    filter: drop-shadow(0 0 4px rgba(70, 150, 255, 0.75));
-    will-change: left, bottom, opacity;
-}
-
-.knight-flash {
-    position: absolute;
-    z-index: 3;
-    bottom: 17px;
-    width: 16px;
-    height: 16px;
-    margin-left: 4px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(190, 230, 255, 0.95) 0%, rgba(70, 150, 255, 0.55) 45%, rgba(70, 150, 255, 0) 72%);
-    pointer-events: none;
-    animation: knight-flash 0.2s ease-out forwards;
-}
-
-@keyframes knight-flash {
-    0% {
-        opacity: 1;
-        transform: scale(0.5);
-    }
-    100% {
-        opacity: 0;
-        transform: scale(1.7);
-    }
 }
 
 .knight-dots {
@@ -803,13 +765,8 @@ html[dir="ltr"] .empty-greeting {
 
 @media (prefers-reduced-motion: reduce) {
     .knight-sprite,
-    .knight-dots i,
-    .knight-flash {
+    .knight-dots i {
         animation: none !important;
-    }
-
-    .knight-flash {
-        display: none;
     }
 }
 
@@ -817,10 +774,6 @@ html[dir="ltr"] .empty-greeting {
     .knight,
     .knight-sprite {
         height: 38px;
-    }
-
-    .knight-arrow {
-        height: 12px;
     }
 
     .knight-dots {
