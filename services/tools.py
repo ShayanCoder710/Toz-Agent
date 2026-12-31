@@ -557,22 +557,14 @@ def to_int(value, default):
 
 
 def shell_command(command):
+    if not isinstance(command, str):
+        raise ToolError("command must be a string")
     if os.name == "nt":
-        # Sanitize command for Windows
-        if not isinstance(command, str):
-            raise ToolError("command must be a string")
-        if any(char in command for char in ['&', '|', '>', '<', '*', '?', '"', "'", '`']):
-            raise ToolError("command contains invalid characters")
         for name in ("pwsh", "powershell"):
             path = shutil.which(name)
             if path:
                 return [path, "-NoProfile", "-Command", command]
         return [os.environ.get("COMSPEC") or "cmd.exe", "/c", command]
-    # Sanitize command for Unix-like systems
-    if not isinstance(command, str):
-        raise ToolError("command must be a string")
-    if any(char in command for char in [';', '&', '|', '>', '<', '`', '$(', '${']):
-        raise ToolError("command contains invalid characters")
     return ["bash", "-lc", command]
 
 
