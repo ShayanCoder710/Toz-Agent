@@ -706,12 +706,9 @@ html[dir="ltr"] .empty-greeting {
 }
 
 .knight.is-walk .knight-sprite,
-.knight.is-turn .knight-sprite {
-    animation: none;
-}
-
+.knight.is-turn .knight-sprite,
 .knight.is-work .knight-sprite {
-    animation: knight-work 0.72s ease-in-out infinite;
+    animation: none;
 }
 
 .knight-dots {
@@ -753,21 +750,6 @@ html[dir="ltr"] .empty-greeting {
     }
     50% {
         transform: translate(-50%, -2.5px) scale(1.015, 0.985);
-    }
-}
-
-@keyframes knight-work {
-    0%, 100% {
-        transform: translate(-50%, 0) rotate(0deg) scale(1, 1);
-    }
-    25% {
-        transform: translate(-50%, -6px) rotate(-3deg) scale(0.98, 1.03);
-    }
-    50% {
-        transform: translate(-50%, 0) rotate(0deg) scale(1.03, 0.96);
-    }
-    72% {
-        transform: translate(-50%, -2.5px) rotate(2.5deg) scale(0.99, 1.01);
     }
 }
 

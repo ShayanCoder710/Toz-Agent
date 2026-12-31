@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Variable.woff2', v='2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='29') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='30') }}">
 </head>
 <body>
     <a class="skip-link" href="#input">{{ t('skip_to_input') }}</a>
@@ -128,7 +128,7 @@
                 <div class="composer-box">
                     <div class="knight" id="knight" aria-hidden="true">
                         <span class="knight-dots"><i></i><i></i><i></i></span>
-                        <img class="knight-sprite" id="knightSprite" src="{{ url_for('static', filename='images/knight/front.png') }}" alt="" width="40" height="56">
+                        <img class="knight-sprite" id="knightSprite" src="{{ url_for('static', filename='images/knight/idle.png') }}" alt="" width="43" height="46">
                     </div>
                     <button type="button" class="attach-btn" id="attachBtn" aria-label="{{ t('attach_image') }}" title="{{ t('attach_image') }}">
                         <i class="bi bi-image" aria-hidden="true"></i>
@@ -346,6 +346,6 @@
     <script>window.TOZ_LANG = {{ lang|tojson }}; window.TOZ_I18N = {{ js_i18n|tojson }};</script>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
-    <script type="module" src="{{ url_for('static', filename='js/app.js', v='33') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/app.js', v='34') }}"></script>
 </body>
 </html>
