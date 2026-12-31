@@ -508,11 +508,10 @@ DANGEROUS_PATTERNS = [
     (r"\bkill\s+-9\b|\bkillall\b|\bpkill\b", "force kill processes"),
     (r"\b(?:crontab\s+-r|useradd|userdel|passwd)\b", "change system accounts or scheduled jobs"),
     (r">\s*/dev/(?:sd|nvme|mmcblk)|>\s*/etc/", "overwrite a system file"),
-    (r"\b(?:rd|rmdir)\s+/s\b", "recursive delete"),
-    (r"\bdel\s+(?:/[a-zA-Z]+\s+)*/[a-zA-Z]*[sqf]", "recursive or forced delete"),
-    (r"\bformat\s+[a-zA-Z]:", "disk write or format"),
-    (r"\b(?:Remove-Item|ri|rm)\b[^;&|]*-(?:Recurse|Force|r|fo)\b", "recursive or forced delete"),
-    (r"\bStop-Computer\b|\bRestart-Computer\b", "shut down the machine"),
+    (r"(?i)\b(?:rd|rmdir|del|erase)\b[^;&|]*/[a-zA-Z]*[sqf]\b", "recursive or forced delete"),
+    (r"(?i)\bformat\s+[a-zA-Z]:", "disk write or format"),
+    (r"(?i)\b(?:Remove-Item|ri|rm)\b[^;&|]*-(?:Recurse|Force|r|fo)\b", "recursive or forced delete"),
+    (r"(?i)\b(?:Stop-Computer|Restart-Computer)\b", "shut down the machine"),
 ]
 
 
