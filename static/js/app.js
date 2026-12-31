@@ -834,7 +834,7 @@ function autoGrow() {
 
 const KNIGHT_RUN = { count: 8, step: 0.09 };
 const KNIGHT_WORK = { count: 8, step: 0.1 };
-const KNIGHT_SPEED = 33;
+const KNIGHT_SPEED = 40;
 const KNIGHT_FLIP = 0.18;
 const KNIGHT_HALF = 28;
 const KNIGHT_FRAMES = ["idle", "idle-left"];
