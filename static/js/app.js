@@ -833,11 +833,13 @@ function autoGrow() {
 }
 
 const KNIGHT_RUN = { count: 8, step: 0.09 };
+const KNIGHT_WORK = { count: 8, step: 0.1 };
 const KNIGHT_SPEED = 78;
 const KNIGHT_FLIP = 0.18;
 const KNIGHT_HALF = 28;
 const KNIGHT_FRAMES = ["idle", "idle-left"];
 for (let i = 0; i < KNIGHT_RUN.count; i += 1) KNIGHT_FRAMES.push(`run-${i}`);
+for (let i = 0; i < KNIGHT_WORK.count; i += 1) KNIGHT_FRAMES.push(`work-${i}`);
 const knight = {
     root: null,
     img: null,
@@ -850,6 +852,8 @@ const knight = {
     pause: 1.2,
     runClock: 0,
     runStep: 0,
+    workClock: 0,
+    workStep: 0,
     flip: 0,
     last: 0,
 };
@@ -867,8 +871,11 @@ function setKnightMode(mode) {
     knight.root.classList.toggle("is-walk", mode === "walk");
     knight.root.classList.toggle("is-turn", mode === "turn");
     knight.root.classList.toggle("is-work", mode === "work");
-    if (mode === "idle" || mode === "work") {
+    if (mode === "idle") {
         setKnightFrame(knight.dir > 0 ? "idle" : "idle-left");
+        if (knight.img) knight.img.style.transform = "";
+    } else if (mode === "work") {
+        setKnightFrame(`work-${knight.workStep}`);
         if (knight.img) knight.img.style.transform = "";
     }
 }
@@ -885,6 +892,12 @@ function knightTick(now) {
     const max = Math.max(KNIGHT_HALF + 4, (knight.box ? knight.box.clientWidth : 0) - KNIGHT_HALF - 4);
     if (state.activeId && state.running.has(state.activeId)) {
         setKnightMode("work");
+        setKnightFrame(`work-${knight.workStep}`);
+        knight.workClock += dt;
+        if (knight.workClock >= KNIGHT_WORK.step) {
+            knight.workClock -= KNIGHT_WORK.step;
+            knight.workStep = (knight.workStep + 1) % KNIGHT_WORK.count;
+        }
     } else if (knight.flip > 0) {
         knight.flip = Math.max(0, knight.flip - dt);
         const p = 1 - knight.flip / KNIGHT_FLIP;
