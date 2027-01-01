@@ -1421,6 +1421,10 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
             Message.conversation_id == conversation_id,
             Message.id != keep_message_id,
         ).delete(synchronize_session=False)
+        conv = db.session.get(Conversation, conversation_id)
+        if conv is not None:
+            conv.summary = ""
+            conv.summary_upto_id = 0
         db.session.commit()
         return deleted
 
