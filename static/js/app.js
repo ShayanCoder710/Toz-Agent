@@ -1083,13 +1083,14 @@ function sendMessage() {
     socket.emit("send_message", payload);
 }
 
-function showBusyConfirm(content, attachments = []) {
+function showConfirmDialog(opts) {
+    const { titleKey, content, noteKey, buttons, onCancel } = opts;
     el.busyConfirm.innerHTML = "";
     const title = document.createElement("div");
     title.className = "ask-title";
     title.innerHTML = '<i class="bi bi-hourglass-split" aria-hidden="true"></i>';
     const label = document.createElement("span");
-    label.textContent = tr("busy_confirm_title");
+    label.textContent = tr(titleKey);
     title.append(label);
     const text = document.createElement("p");
     text.className = "ask-text";
@@ -1097,134 +1098,128 @@ function showBusyConfirm(content, attachments = []) {
     text.textContent = content;
     const note = document.createElement("p");
     note.className = "ask-text";
-    note.textContent = tr("busy_confirm_text");
+    note.textContent = tr(noteKey);
     const actions = document.createElement("div");
     actions.className = "ask-actions";
-    const now = document.createElement("button");
-    now.type = "button";
-    now.className = "ask-btn is-ok";
-    now.textContent = tr("busy_send_now");
-    const later = document.createElement("button");
-    later.type = "button";
-    later.className = "ask-btn";
-    later.textContent = tr("busy_queue");
-    if (attachments.length) later.hidden = true;
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "ask-btn is-no";
-    cancel.textContent = tr("busy_cancel");
     const hide = () => {
         el.busyConfirm.hidden = true;
         el.busyConfirm.innerHTML = "";
     };
-    now.addEventListener("click", () => {
-        hide();
-        el.emptyState.hidden = true;
-        const payload = { conversation_id: state.activeId, content, urgent: true };
-        if (attachments.length) payload.attachments = attachments;
-        clearAttachments();
-        socket.emit("send_message", payload);
-        toast(tr("queue_sent_now"), "success");
-    });
-    later.addEventListener("click", () => {
-        hide();
-        el.emptyState.hidden = true;
-        const payload = { conversation_id: state.activeId, content };
-        if (attachments.length) payload.attachments = attachments;
-        clearAttachments();
-        socket.emit("send_message", payload);
-        toast(tr("queue_queued"), "info");
-    });
-    cancel.addEventListener("click", () => {
-        hide();
-        if (!el.input.value.trim()) {
-            el.input.value = content;
-            autoGrow();
-            updateSendState();
-        }
-        el.input.focus();
-    });
-    actions.append(now, later, cancel);
+    for (const btn of buttons) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "ask-btn" + (btn.primary ? " is-ok" : btn.secondary ? " is-no" : "");
+        button.textContent = tr(btn.label);
+        if (btn.hidden) button.hidden = true;
+        button.addEventListener("click", () => {
+            hide();
+            btn.action();
+        });
+        actions.append(button);
+    }
+    if (onCancel) {
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "ask-btn is-no";
+        cancel.textContent = tr("busy_cancel");
+        cancel.addEventListener("click", () => {
+            hide();
+            if (!el.input.value.trim()) {
+                el.input.value = content;
+                autoGrow();
+                updateSendState();
+            }
+            el.input.focus();
+            onCancel();
+        });
+        actions.append(cancel);
+    }
     el.busyConfirm.append(title, text, note, actions);
     el.busyConfirm.hidden = false;
 }
 
+function showBusyConfirm(content, attachments = []) {
+    const hasAttach = attachments.length;
+    showConfirmDialog({
+        titleKey: "busy_confirm_title",
+        content,
+        noteKey: "busy_confirm_text",
+        buttons: [
+            {
+                label: "busy_send_now",
+                primary: true,
+                action: () => {
+                    el.emptyState.hidden = true;
+                    const payload = { conversation_id: state.activeId, content, urgent: true };
+                    if (hasAttach) payload.attachments = attachments;
+                    clearAttachments();
+                    socket.emit("send_message", payload);
+                    toast(tr("queue_sent_now"), "success");
+                },
+            },
+            {
+                label: "busy_queue",
+                action: () => {
+                    el.emptyState.hidden = true;
+                    const payload = { conversation_id: state.activeId, content };
+                    if (hasAttach) payload.attachments = attachments;
+                    clearAttachments();
+                    socket.emit("send_message", payload);
+                    toast(tr("queue_queued"), "info");
+                },
+                hidden: hasAttach,
+            },
+        ],
+        onCancel: () => {},
+    });
+}
+
 function showStopOtherConfirm(content, attachments = [], otherId) {
-    el.busyConfirm.innerHTML = "";
-    const title = document.createElement("div");
-    title.className = "ask-title";
-    title.innerHTML = '<i class="bi bi-hourglass-split" aria-hidden="true"></i>';
-    const label = document.createElement("span");
-    label.textContent = tr("busy_other_title");
-    title.append(label);
-    const text = document.createElement("p");
-    text.className = "ask-text";
-    text.dir = "auto";
-    text.textContent = content;
-    const note = document.createElement("p");
-    note.className = "ask-text";
-    note.textContent = tr("busy_other_text");
-    const actions = document.createElement("div");
-    actions.className = "ask-actions";
-    const stopSend = document.createElement("button");
-    stopSend.type = "button";
-    stopSend.className = "ask-btn is-ok";
-    stopSend.textContent = tr("busy_stop_and_send");
-    const send = document.createElement("button");
-    send.type = "button";
-    send.className = "ask-btn";
-    send.textContent = tr("busy_send_anyway");
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.className = "ask-btn is-no";
-    cancel.textContent = tr("busy_cancel");
-    const hide = () => {
-        el.busyConfirm.hidden = true;
-        el.busyConfirm.innerHTML = "";
-    };
-    stopSend.addEventListener("click", async () => {
-        hide();
-        socket.emit("stop_agent", { conversation_id: otherId });
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        state.running.delete(otherId);
-        updateStopButton();
-        el.emptyState.hidden = true;
-        const payload = { conversation_id: state.activeId, content };
-        if (attachments.length) payload.attachments = attachments;
-        if (!state.activeId && state.pendingWorkspace) payload.workspace = state.pendingWorkspace;
-        clearAttachments();
-        el.input.value = "";
-        hideCommandMenu();
-        autoGrow();
-        updateSendState();
-        socket.emit("send_message", payload);
-        toast(tr("queue_sent_now"), "success");
+    const hasAttach = attachments.length;
+    showConfirmDialog({
+        titleKey: "busy_other_title",
+        content,
+        noteKey: "busy_other_text",
+        buttons: [
+            {
+                label: "busy_stop_and_send",
+                primary: true,
+                action: async () => {
+                    socket.emit("stop_agent", { conversation_id: otherId });
+                    await new Promise((resolve) => setTimeout(resolve, 300));
+                    state.running.delete(otherId);
+                    updateStopButton();
+                    el.emptyState.hidden = true;
+                    const payload = { conversation_id: state.activeId, content };
+                    if (hasAttach) payload.attachments = attachments;
+                    if (!state.activeId && state.pendingWorkspace) payload.workspace = state.pendingWorkspace;
+                    clearAttachments();
+                    el.input.value = "";
+                    hideCommandMenu();
+                    autoGrow();
+                    updateSendState();
+                    socket.emit("send_message", payload);
+                    toast(tr("queue_sent_now"), "success");
+                },
+            },
+            {
+                label: "busy_send_anyway",
+                action: () => {
+                    el.emptyState.hidden = true;
+                    const payload = { conversation_id: state.activeId, content };
+                    if (hasAttach) payload.attachments = attachments;
+                    if (!state.activeId && state.pendingWorkspace) payload.workspace = state.pendingWorkspace;
+                    clearAttachments();
+                    el.input.value = "";
+                    hideCommandMenu();
+                    autoGrow();
+                    updateSendState();
+                    socket.emit("send_message", payload);
+                },
+            },
+        ],
+        onCancel: () => {},
     });
-    send.addEventListener("click", () => {
-        hide();
-        el.emptyState.hidden = true;
-        const payload = { conversation_id: state.activeId, content };
-        if (attachments.length) payload.attachments = attachments;
-        if (!state.activeId && state.pendingWorkspace) payload.workspace = state.pendingWorkspace;
-        clearAttachments();
-        el.input.value = "";
-        hideCommandMenu();
-        autoGrow();
-        updateSendState();
-        socket.emit("send_message", payload);
-    });
-    cancel.addEventListener("click", () => {
-        hide();
-        if (!el.input.value.trim()) {
-            el.input.value = content;
-            autoGrow();
-            updateSendState();
-        }
-        el.input.focus();
-    });
-    actions.append(stopSend, send, cancel);
-    el.busyConfirm.append(title, text, note, actions);
-    el.busyConfirm.hidden = false;
 }
 
 function renderQueue() {

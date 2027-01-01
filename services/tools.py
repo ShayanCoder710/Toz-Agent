@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any, List, Optional
 
 import config
 from . import documents
@@ -568,7 +569,7 @@ def shell_command(command):
     return ["bash", "-lc", command]
 
 
-def tool_run_command(root, args, session=None):
+def tool_run_command(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     command = str(args.get("command") or "").strip()
     if not command:
         raise ToolError("command is required")
@@ -657,7 +658,7 @@ def tool_run_command(root, args, session=None):
     return "\n".join(parts)
 
 
-def tool_read_file(root, args):
+def tool_read_file(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     path = resolve_path(root, args.get("path"))
     if not path.exists():
         raise ToolError(f"file not found: {args.get('path')}")
@@ -821,7 +822,7 @@ def finish_file_write(root, path, content):
     return after, formatted_with
 
 
-def tool_write_file(root, args):
+def tool_write_file(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     path = resolve_path(root, args.get("path"))
     if path == root:
         raise ToolError("path must point to a file")
@@ -843,7 +844,7 @@ def tool_write_file(root, args):
     return {"text": text, "diff": diff}
 
 
-def tool_edit_file(root, args):
+def tool_edit_file(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     path = resolve_path(root, args.get("path"))
     if not path.is_file():
         raise ToolError(f"file not found: {args.get('path')}")
@@ -890,7 +891,7 @@ def tool_edit_file(root, args):
     return {"text": text, "diff": diff}
 
 
-def tool_list_directory(root, args):
+def tool_list_directory(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     path = resolve_path(root, args.get("path"))
     if not path.is_dir():
         raise ToolError(f"directory not found: {args.get('path') or '.'}")
@@ -919,7 +920,7 @@ def iter_files(start, pattern):
             yield Path(current) / name
 
 
-def tool_find_files(root, args):
+def tool_find_files(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     pattern = str(args.get("pattern") or "").strip()
     if not pattern:
         raise ToolError("pattern is required")
@@ -944,7 +945,7 @@ def tool_find_files(root, args):
     return "\n".join(matches) or "[no matches]"
 
 
-def tool_search_files(root, args):
+def tool_search_files(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     pattern = str(args.get("pattern") or "")
     if not pattern:
         raise ToolError("pattern is required")
@@ -1008,7 +1009,7 @@ class TextExtractor(HTMLParser):
         return "\n".join(line for line in lines if line)
 
 
-def tool_fetch_url(root, args):
+def tool_fetch_url(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     url = str(args.get("url") or "").strip()
     if not url:
         raise ToolError("url is required")
@@ -1085,7 +1086,7 @@ def parse_bing_results(body, limit):
     return results
 
 
-def tool_web_search(root, args):
+def tool_web_search(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     query = str(args.get("query") or "").strip()
     if not query:
         raise ToolError("query is required")
@@ -1120,7 +1121,7 @@ def tool_web_search(root, args):
     return "\n".join(lines)
 
 
-def tool_view_image(root, args):
+def tool_view_image(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     raw = str(args.get("path") or "").strip()
     if raw.startswith("uploads/"):
         base = Path(config.UPLOAD_DIR).resolve()
@@ -1156,7 +1157,7 @@ def format_todos(items):
     )
 
 
-def tool_todo(root, args, session):
+def tool_todo(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     hooks = (session or {}).get("hooks") or {}
     load = hooks.get("load_todos")
     save = hooks.get("save_todos")
@@ -1187,7 +1188,7 @@ def tool_todo(root, args, session):
     return format_todos(items)
 
 
-def tool_clarify(root, args, session):
+def tool_clarify(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     hooks = (session or {}).get("hooks") or {}
     ask = hooks.get("ask")
     if ask is None:
@@ -1203,7 +1204,7 @@ def tool_clarify(root, args, session):
     return f"The user answered: {answer}"
 
 
-def tool_memory(root, args, session):
+def tool_memory(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     try:
         return memory.manage_memory(
             args.get("target"), args.get("action"), args.get("content") or "", args.get("old_text") or ""
@@ -1212,7 +1213,7 @@ def tool_memory(root, args, session):
         raise ToolError(str(exc))
 
 
-def tool_lesson(root, args, session):
+def tool_lesson(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     action = str(args.get("action") or "list").strip().lower()
     try:
         if action in ("save", "add", "update"):
@@ -1232,14 +1233,14 @@ def tool_lesson(root, args, session):
         raise ToolError(str(exc))
 
 
-def tool_recall(root, args, session):
+def tool_recall(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     try:
         return memory.recall(args.get("query") or "")
     except ValueError as exc:
         raise ToolError(str(exc))
 
 
-def tool_skill(root, args, session):
+def tool_skill(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     paths = [Path(config.BASE_DIR) / "SKILL.md"]
     local = root / "SKILL.md"
     if local.is_file() and local.resolve() not in [p.resolve() for p in paths if p.is_file()]:
@@ -1276,7 +1277,7 @@ def tool_skill(root, args, session):
     raise ToolError(f"skill not found: {name}")
 
 
-def tool_browser(root, args, session):
+def tool_browser(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     runner = Path(config.BASE_DIR) / "browser_runner.js"
     if not runner.is_file():
         raise ToolError("browser runner is missing")
@@ -1379,7 +1380,7 @@ def resolve_image_input(root, raw):
     return path, mime
 
 
-def tool_generate_image(root, args, session):
+def tool_generate_image(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ToolError("prompt is required")
@@ -1400,7 +1401,7 @@ def tool_generate_image(root, args, session):
     return saved_result(root, target, data, "image", session)
 
 
-def tool_edit_image(root, args, session):
+def tool_edit_image(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ToolError("prompt is required")
@@ -1428,7 +1429,7 @@ def tool_edit_image(root, args, session):
     return saved_result(root, target, data, "image", session)
 
 
-def tool_generate_speech(root, args, session):
+def tool_generate_speech(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     text = str(args.get("text") or "").strip()
     if not text:
         raise ToolError("text is required")
@@ -1448,7 +1449,7 @@ def tool_generate_speech(root, args, session):
     return saved_result(root, target, data, "audio", session)
 
 
-def tool_generate_video(root, args, session):
+def tool_generate_video(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     prompt = str(args.get("prompt") or "").strip()
     if not prompt:
         raise ToolError("prompt is required")
@@ -1472,7 +1473,7 @@ def tool_generate_video(root, args, session):
     return saved_result(root, target, data, "video", session)
 
 
-def tool_create_pdf(root, args, session):
+def tool_create_pdf(root: Path, args: dict[str, Any], session: Optional[dict[str, Any]] = None) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     target = resolve_path(root, args.get("path"))
     if target == root or target.is_dir():
         raise ToolError("path must point to a file")
@@ -1505,7 +1506,7 @@ def tool_create_pdf(root, args, session):
     return {"text": "\n".join(lines), "media": media}
 
 
-def tool_create_document(root, args):
+def tool_create_document(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     target = resolve_path(root, args.get("path"))
     if target == root or target.is_dir():
         raise ToolError("path must point to a file")
@@ -1518,7 +1519,7 @@ def tool_create_document(root, args):
     return f"{summary} ({target.stat().st_size} bytes). Saved at {target.relative_to(root)}."
 
 
-def tool_read_document(root, args):
+def tool_read_document(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     target = resolve_path(root, args.get("path"))
     pages = str(args.get("pages") or "").strip()
     try:
@@ -1527,7 +1528,7 @@ def tool_read_document(root, args):
         raise ToolError(str(exc))
 
 
-def tool_edit_document(root, args):
+def tool_edit_document(root: Path, args: dict[str, Any]) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     target = resolve_path(root, args.get("path"))
     if target == root or not target.is_file():
         raise ToolError(f"file not found: {args.get('path')}")
@@ -1585,7 +1586,9 @@ def _takes_session(handler):
         return True
 
 
-def execute_tool(root, name, arguments, session=None):
+def execute_tool(
+    root: Path, name: str, arguments: dict[str, Any], session: Optional[dict[str, Any]] = None
+) -> tuple[bool, str, List[dict[str, Any]], str, List[dict[str, Any]]]:
     args = arguments if isinstance(arguments, dict) else {}
     handler = HANDLERS.get(name)
     session_handler = SESSION_HANDLERS.get(name)

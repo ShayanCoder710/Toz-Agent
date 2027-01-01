@@ -10,6 +10,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from flask import Flask, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask_socketio import SocketIO, emit, join_room, leave_room
@@ -80,7 +81,7 @@ SERVED_MIME = {
 }
 
 
-def attachment_path(rel):
+def attachment_path(rel: Optional[str]) -> Optional[Path]:
     parts = str(rel or "").split("/")
     if len(parts) < 2 or parts[0] != "uploads":
         return None
@@ -91,7 +92,7 @@ def attachment_path(rel):
     return target
 
 
-def save_chat_attachments(conversation_id, raw_items):
+def save_chat_attachments(conversation_id: int, raw_items: Any) -> List[dict[str, Any]]:
     if not isinstance(raw_items, list):
         return []
     folder = Path(config.UPLOAD_DIR) / f"conv-{conversation_id}"
@@ -126,7 +127,7 @@ def save_chat_attachments(conversation_id, raw_items):
     return saved
 
 
-def save_generated_media(conversation_id, path, kind="image"):
+def save_generated_media(conversation_id: int, path: str, kind: str = "image") -> Optional[dict[str, Any]]:
     source = Path(path)
     if not source.is_file():
         return None
@@ -149,7 +150,7 @@ def save_generated_media(conversation_id, path, kind="image"):
     }
 
 
-def safe_next_path(target):
+def safe_next_path(target: Optional[str]) -> Optional[str]:
     if not target or not isinstance(target, str):
         return None
     if not target.startswith("/") or target.startswith("//"):
@@ -159,7 +160,7 @@ def safe_next_path(target):
     return target
 
 
-def load_settings(user_id):
+def load_settings(user_id: int) -> dict[str, Any]:
     row = db.session.get(UserSettings, user_id)
     workspace = (row.workspace if row else "") or config.DEFAULT_WORKSPACE
     workspace = os.path.abspath(os.path.expanduser(workspace))
@@ -177,7 +178,7 @@ def load_settings(user_id):
     }
 
 
-def save_settings(user_id, values):
+def save_settings(user_id: int, values: dict[str, Any]) -> dict[str, Any]:
     row = db.session.get(UserSettings, user_id)
     if row is None:
         row = UserSettings(user_id=user_id)
@@ -196,11 +197,11 @@ def save_settings(user_id, values):
     return load_settings(user_id)
 
 
-def active_profile(user_id):
+def active_profile(user_id: int) -> Optional[ModelProfile]:
     return ModelProfile.query.filter_by(user_id=user_id, is_active=True).first()
 
 
-def set_active_profile(row):
+def set_active_profile(row: ModelProfile) -> None:
     ModelProfile.query.filter_by(user_id=row.user_id, is_active=True).update(
         {"is_active": False}
     )
@@ -212,16 +213,16 @@ def set_active_profile(row):
     )
 
 
-def profile_values(payload, current=None):
+def profile_values(payload: dict[str, Any], current: Optional[dict[str, Any]] = None) -> tuple[str, str, str, str]:
     current = current or {}
-    name = str(payload.get("name", current.get("name", "")) or "").strip()[:120]
+    name = str(payload.get("name", current.get("name", "")) or "").strip()[: config.TITLE_MAX_CHARS]
     base_url = normalize_base_url(payload.get("base_url", current.get("base_url", "")))
-    api_key = str(payload.get("api_key", current.get("api_key", "")) or "").strip()[:500]
-    model = str(payload.get("model", current.get("model", "")) or "").strip()[:200]
+    api_key = str(payload.get("api_key", current.get("api_key", "")) or "").strip()[: config.API_KEY_MAX_CHARS]
+    model = str(payload.get("model", current.get("model", "")) or "").strip()[: config.MODEL_MAX_CHARS]
     return name, base_url, api_key, model
 
 
-def profile_error(name, base_url, model):
+def profile_error(name: str, base_url: str, model: str) -> Optional[str]:
     if not name:
         return t("profile_need_name")
     if not base_url.startswith(("http://", "https://")):
@@ -231,7 +232,7 @@ def profile_error(name, base_url, model):
     return None
 
 
-def model_status(user_id):
+def model_status(user_id: int) -> dict[str, Any]:
     settings = load_settings(user_id)
     return {
         "connected": bool(settings["base_url"] and settings["model"]),
@@ -239,7 +240,7 @@ def model_status(user_id):
     }
 
 
-def ensure_local_user():
+def ensure_local_user() -> User:
     user = db.session.get(User, LOCAL_USER_ID)
     if user is None:
         user = User(
@@ -256,7 +257,7 @@ def ensure_local_user():
 
 
 @main_bp.get("/lang/<code>")
-def set_language(code):
+def set_language(code: str) -> Any:
     if code in TRANSLATIONS:
         session["lang"] = code
     target = safe_next_path(request.args.get("next")) or url_for("main.index")
@@ -267,7 +268,7 @@ def set_language(code):
 
 
 @main_bp.get("/")
-def index():
+def index() -> Any:
     return render_template(
         "index.html",
         model=model_status(LOCAL_USER_ID),
@@ -276,7 +277,7 @@ def index():
 
 
 @app.before_request
-def load_context():
+def load_context() -> None:
     g.user = ensure_local_user()
     if "lang" not in session and "toz_lang" not in request.cookies:
         row = db.session.get(UserSettings, LOCAL_USER_ID)
@@ -286,7 +287,7 @@ def load_context():
 
 
 @app.context_processor
-def inject_helpers():
+def inject_helpers() -> dict[str, Any]:
     lang = get_lang()
     return {
         "t": t,
@@ -298,17 +299,17 @@ def inject_helpers():
 
 
 @settings_bp.get("/api/settings")
-def get_settings():
+def get_settings() -> Any:
     return jsonify(load_settings(LOCAL_USER_ID))
 
 
 @settings_bp.put("/api/settings")
-def update_settings():
+def update_settings() -> Any:
     payload = request.get_json(silent=True) or {}
     current = load_settings(LOCAL_USER_ID)
     base_url = normalize_base_url(payload.get("base_url", current["base_url"]))
     api_key = str(payload.get("api_key", current["api_key"]) or "").strip()
-    model = str(payload.get("model", current["model"]) or "").strip()[:200]
+    model = str(payload.get("model", current["model"]) or "").strip()[: config.MODEL_MAX_CHARS]
     raw_workspace = str(payload.get("workspace", current["workspace"]) or "").strip()
     effort = str(payload.get("effort", current.get("effort", config.DEFAULT_EFFORT)) or "").strip().lower()
     if effort not in config.EFFORT_LEVELS:
@@ -332,7 +333,7 @@ def update_settings():
 
 
 @settings_bp.get("/api/profiles")
-def list_profiles():
+def list_profiles() -> Any:
     rows = (
         ModelProfile.query.filter_by(user_id=LOCAL_USER_ID)
         .order_by(ModelProfile.id.asc())
@@ -342,7 +343,7 @@ def list_profiles():
 
 
 @settings_bp.post("/api/profiles")
-def create_profile():
+def create_profile() -> Any:
     payload = request.get_json(silent=True) or {}
     name, base_url, api_key, model = profile_values(payload)
     error = profile_error(name, base_url, model)
@@ -365,7 +366,7 @@ def create_profile():
 
 
 @settings_bp.put("/api/profiles/<int:profile_id>")
-def update_profile(profile_id):
+def update_profile(profile_id: int) -> Any:
     row = ModelProfile.query.filter_by(id=profile_id, user_id=LOCAL_USER_ID).first()
     if row is None:
         return jsonify({"error": t("profile_not_found")}), 404
@@ -390,7 +391,7 @@ def update_profile(profile_id):
 
 
 @settings_bp.delete("/api/profiles/<int:profile_id>")
-def delete_profile(profile_id):
+def delete_profile(profile_id: int) -> Any:
     row = ModelProfile.query.filter_by(id=profile_id, user_id=LOCAL_USER_ID).first()
     if row is None:
         return jsonify({"error": t("profile_not_found")}), 404
@@ -400,7 +401,7 @@ def delete_profile(profile_id):
 
 
 @settings_bp.post("/api/profiles/<int:profile_id>/activate")
-def activate_profile(profile_id):
+def activate_profile(profile_id: int) -> Any:
     row = ModelProfile.query.filter_by(id=profile_id, user_id=LOCAL_USER_ID).first()
     if row is None:
         return jsonify({"error": t("profile_not_found")}), 404
@@ -414,7 +415,7 @@ def activate_profile(profile_id):
 
 
 @settings_bp.post("/api/models")
-def list_models():
+def list_models() -> Any:
     payload = request.get_json(silent=True) or {}
     current = load_settings(LOCAL_USER_ID)
     base_url = normalize_base_url(payload.get("base_url") or current["base_url"])
@@ -433,7 +434,7 @@ def list_models():
 
 
 @conversations_bp.get("/api/conversations")
-def list_conversations():
+def list_conversations() -> Any:
     rows = (
         Conversation.query.filter_by(user_id=LOCAL_USER_ID)
         .order_by(Conversation.updated_at.desc())
@@ -443,9 +444,9 @@ def list_conversations():
 
 
 @conversations_bp.post("/api/conversations")
-def create_conversation():
+def create_conversation() -> Any:
     payload = request.get_json(silent=True) or {}
-    title = (payload.get("title") or "").strip()[:120] or t("new_conversation")
+    title = (payload.get("title") or "").strip()[: config.TITLE_MAX_CHARS] or t("new_conversation")
     raw_workspace = str(payload.get("workspace") or "").strip()
     if raw_workspace:
         workspace = os.path.abspath(os.path.expanduser(raw_workspace))
@@ -460,7 +461,7 @@ def create_conversation():
 
 
 @conversations_bp.get("/api/folders")
-def browse_folders():
+def browse_folders() -> Any:
     home = os.path.expanduser("~")
     raw = (request.args.get("path") or "").strip()
     target = os.path.abspath(os.path.expanduser(raw)) if raw else home
@@ -502,7 +503,7 @@ def browse_folders():
 
 
 @conversations_bp.get("/api/uploads/<path:relpath>")
-def serve_upload(relpath):
+def serve_upload(relpath: str) -> Any:
     parts = relpath.split("/")
     conversation_id = None
     if parts and parts[0].startswith("conv-"):
@@ -522,12 +523,12 @@ def serve_upload(relpath):
     return response
 
 
-def owned_conversation(conversation_id):
+def owned_conversation(conversation_id: int) -> Optional[Conversation]:
     return Conversation.query.filter_by(id=conversation_id, user_id=LOCAL_USER_ID).first()
 
 
 @conversations_bp.get("/api/conversations/<int:conversation_id>")
-def get_conversation(conversation_id):
+def get_conversation(conversation_id: int) -> Any:
     conv = owned_conversation(conversation_id)
     if conv is None:
         return jsonify({"error": t("conv_not_found")}), 404
@@ -541,13 +542,13 @@ def get_conversation(conversation_id):
 
 
 @conversations_bp.patch("/api/conversations/<int:conversation_id>")
-def rename_conversation(conversation_id):
+def rename_conversation(conversation_id: int) -> Any:
     conv = owned_conversation(conversation_id)
     if conv is None:
         return jsonify({"error": t("conv_not_found")}), 404
     payload = request.get_json(silent=True) or {}
     if "title" in payload:
-        title = (payload.get("title") or "").strip()[:120]
+        title = (payload.get("title") or "").strip()[: config.TITLE_MAX_CHARS]
         if not title:
             return jsonify({"error": t("title_empty")}), 400
         conv.title = title
@@ -563,7 +564,7 @@ def rename_conversation(conversation_id):
 
 
 @conversations_bp.delete("/api/conversations/<int:conversation_id>")
-def delete_conversation(conversation_id):
+def delete_conversation(conversation_id: int) -> Any:
     conv = owned_conversation(conversation_id)
     if conv is None:
         return jsonify({"error": t("conv_not_found")}), 404
@@ -582,7 +583,7 @@ def delete_conversation(conversation_id):
 
 
 @conversations_bp.patch("/api/queue/<int:item_id>")
-def update_queue_item(item_id):
+def update_queue_item(item_id: int) -> Any:
     item = db.session.get(QueuedPrompt, item_id)
     if item is None or owned_conversation(item.conversation_id) is None:
         return jsonify({"error": t("queue_item_missing")}), 404
@@ -590,14 +591,14 @@ def update_queue_item(item_id):
     content = str(payload.get("content") or "").strip()
     if not content:
         return jsonify({"error": t("queue_empty")}), 400
-    item.content = content[:8000]
+    item.content = content[: config.QUEUE_CONTENT_MAX_CHARS]
     db.session.commit()
     emit_queue(item.conversation_id)
     return jsonify(item.to_dict())
 
 
 @conversations_bp.delete("/api/queue/<int:item_id>")
-def delete_queue_item(item_id):
+def delete_queue_item(item_id: int) -> Any:
     item = db.session.get(QueuedPrompt, item_id)
     if item is None or owned_conversation(item.conversation_id) is None:
         return jsonify({"error": t("queue_item_missing")}), 404
@@ -608,7 +609,7 @@ def delete_queue_item(item_id):
     return jsonify({"deleted": item_id})
 
 
-def user_stats(user_id):
+def user_stats(user_id: int) -> dict[str, Any]:
     today = datetime.now().date()
     days = [today - timedelta(days=offset) for offset in range(6, -1, -1)]
     start = datetime.combine(days[0], datetime.min.time()).astimezone(timezone.utc)
@@ -646,7 +647,7 @@ def user_stats(user_id):
         totals = []
         for row in rows:
             tokens = (row.prompt_tokens or 0) + (row.completion_tokens or 0)
-            if tokens > 0 and tokens < 2**31:
+            if tokens > 0 and tokens < config.TOKEN_SANITY_LIMIT:
                 totals.append(tokens)
         if not totals:
             return None
@@ -678,17 +679,17 @@ def user_stats(user_id):
 
 
 @settings_bp.get("/api/stats")
-def stats():
+def stats() -> Any:
     return jsonify(user_stats(LOCAL_USER_ID))
 
 
 @settings_bp.get("/api/facts")
-def list_facts():
+def list_facts() -> Any:
     return jsonify({"facts": facts.list_facts()})
 
 
 @settings_bp.post("/api/facts")
-def add_fact():
+def add_fact() -> Any:
     payload = request.get_json(silent=True) or {}
     try:
         fact_id = facts.add_fact("memory", payload.get("content") or "")
@@ -698,7 +699,7 @@ def add_fact():
 
 
 @settings_bp.put("/api/facts/<int:fact_id>")
-def update_fact(fact_id):
+def update_fact(fact_id: int) -> Any:
     payload = request.get_json(silent=True) or {}
     content = payload.get("content") if "content" in payload else None
     try:
@@ -709,7 +710,7 @@ def update_fact(fact_id):
 
 
 @settings_bp.delete("/api/facts/<int:fact_id>")
-def delete_fact(fact_id):
+def delete_fact(fact_id: int) -> Any:
     try:
         facts.delete_fact(fact_id)
     except ValueError as exc:
@@ -718,17 +719,17 @@ def delete_fact(fact_id):
 
 
 @settings_bp.get("/api/running")
-def running():
+def running() -> Any:
     return jsonify({"running": sorted(RUNNING)})
 
 
-def shutdown_process():
+def shutdown_process() -> None:
     time.sleep(0.4)
     os.kill(os.getpid(), signal.SIGTERM)
 
 
 @settings_bp.post("/api/shutdown")
-def shutdown_app():
+def shutdown_app() -> Any:
     with CANCEL_LOCK:
         events = list(CANCEL_EVENTS.values())
     for event in events:
@@ -738,14 +739,14 @@ def shutdown_app():
 
 
 
-def generate_title(text, fallback):
+def generate_title(text: str, fallback: str) -> str:
     clean = " ".join(text.split())
-    if len(clean) <= 42:
+    if len(clean) <= config.TITLE_DISPLAY_MAX:
         return clean or fallback
-    return clean[:42].rstrip() + "…"
+    return clean[: config.TITLE_DISPLAY_MAX].rstrip() + "…"
 
 
-def clean_dialogue(rows):
+def clean_dialogue(rows: List[Message]) -> List[Message]:
     dialogue = []
     for index, message in enumerate(rows):
         if message.role == "command":
@@ -760,7 +761,7 @@ def clean_dialogue(rows):
     return dialogue
 
 
-def build_history_from_dialogue(dialogue):
+def build_history_from_dialogue(dialogue: List[Message]) -> List[dict[str, Any]]:
     if len(dialogue) > config.MAX_HISTORY_MESSAGES:
         dialogue = dialogue[-config.MAX_HISTORY_MESSAGES :]
         while dialogue and dialogue[0].role != "user":
@@ -801,7 +802,7 @@ def build_history_from_dialogue(dialogue):
     return history
 
 
-def build_history(rows):
+def build_history(rows: List[Message]) -> List[dict[str, Any]]:
     return build_history_from_dialogue(clean_dialogue(rows))
 
 
@@ -824,7 +825,7 @@ def summarize_history(settings, text, lang, usage):
                 f"Summarize the conversation below in {language}.\n"
                 "Keep facts, decisions, file paths, commands, open tasks and user preferences. "
                 "Use at most 8 short bullet points. Do not invent facts.\n\n"
-                + text[:16000]
+                + text[: config.SUMMARY_INPUT_MAX_CHARS]
             ),
         },
     ]
@@ -834,7 +835,7 @@ def summarize_history(settings, text, lang, usage):
     return summary
 
 
-def compact_conversation(conversation_id, settings, lang, usage=None):
+def compact_conversation(conversation_id: int, settings: dict[str, Any], lang: str, usage: Optional[dict[str, Any]] = None) -> int:
     conv = db.session.get(Conversation, conversation_id)
     if conv is None:
         return 0
@@ -855,7 +856,7 @@ def compact_conversation(conversation_id, settings, lang, usage=None):
     for message in old:
         who = "User" if message.role == "user" else "Assistant"
         body = (message.content or "").strip()
-        if len(body) > 1500:
+        if len(body) > config.COMPACT_BODY_MAX_CHARS:
             body = body[:1500] + " ..."
         lines.append(f"{who}: {body}")
     try:
@@ -871,7 +872,7 @@ def compact_conversation(conversation_id, settings, lang, usage=None):
     return len(old)
 
 
-def notify_compaction(conversation_id, lang, count):
+def notify_compaction(conversation_id: int, lang: str, count: int) -> None:
     with app.app_context():
         message = store_reply(
             conversation_id,
@@ -892,7 +893,7 @@ def notify_compaction(conversation_id, lang, count):
         )
 
 
-def prepare_history(conversation_id, settings, lang, usage):
+def prepare_history(conversation_id: int, settings: dict[str, Any], lang: str, usage: dict[str, Any]) -> tuple[List[dict[str, Any]], str]:
     compacted = 0
     with app.app_context():
         conv = db.session.get(Conversation, conversation_id)
@@ -941,7 +942,7 @@ def live_snapshot(conversation_id):
         }
 
 
-def live_update(conversation_id, kind, data):
+def live_update(conversation_id: int, kind: str, data: Any) -> None:
     with LIVE_LOCK:
         item = LIVE_STREAMS.get(conversation_id)
         if item is None:
@@ -968,7 +969,7 @@ def live_update(conversation_id, kind, data):
             item["pending"] = data
 
 
-def emit_stream(room, conversation_id, event):
+def emit_stream(room: str, conversation_id: int, event: dict[str, Any]) -> None:
     kind = event.get("type")
     if kind == "text":
         live_update(conversation_id, "text", event["delta"])
@@ -1001,8 +1002,14 @@ def emit_stream(room, conversation_id, event):
 
 
 def store_reply(
-    conversation_id, role, content, prompt_tokens=0, completion_tokens=0, attachments=None, duration_ms=0
-):
+    conversation_id: int,
+    role: str,
+    content: str,
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    attachments: Optional[List[dict[str, Any]]] = None,
+    duration_ms: int = 0,
+) -> dict[str, Any]:
     with app.app_context():
         message = Message(
             conversation_id=conversation_id,
@@ -1021,7 +1028,14 @@ def store_reply(
         return message.to_dict()
 
 
-def wait_for_user(room, conversation_id, event_name, payload, timeout, cancel_event=None):
+def wait_for_user(
+    room: str,
+    conversation_id: int,
+    event_name: str,
+    payload: dict[str, Any],
+    timeout: float,
+    cancel_event: Optional[threading.Event] = None,
+) -> Optional[dict[str, Any]]:
     token = uuid.uuid4().hex
     item = {"event": threading.Event(), "result": None}
     with PENDING_LOCK:
@@ -1051,12 +1065,12 @@ def wait_for_user(room, conversation_id, event_name, payload, timeout, cancel_ev
     return item["result"] if finished else None
 
 
-def conv_lock(conversation_id):
+def conv_lock(conversation_id: int) -> threading.Lock:
     with CONV_LOCKS_LOCK:
         return CONV_LOCKS.setdefault(conversation_id, threading.Lock())
 
 
-def queue_rows(conversation_id):
+def queue_rows(conversation_id: int) -> List[QueuedPrompt]:
     return (
         QueuedPrompt.query.filter_by(conversation_id=conversation_id)
         .order_by(QueuedPrompt.id.asc())
@@ -1064,7 +1078,7 @@ def queue_rows(conversation_id):
     )
 
 
-def emit_queue(conversation_id, conversation=None, is_new=False, items=None):
+def emit_queue(conversation_id: int, conversation: Optional[Conversation] = None, is_new: bool = False, items: Optional[List[dict[str, Any]]] = None) -> None:
     payload = {
         "conversation_id": conversation_id,
         "items": [row.to_dict() for row in queue_rows(conversation_id)] if items is None else items,
@@ -1075,7 +1089,7 @@ def emit_queue(conversation_id, conversation=None, is_new=False, items=None):
     socketio.emit("queue_updated", payload, to=f"conv-{conversation_id}")
 
 
-def launch_turn(conversation_id, lang, runner):
+def launch_turn(conversation_id: int, lang: str, runner: Any) -> None:
     def job():
         try:
             runner()
@@ -1084,7 +1098,7 @@ def launch_turn(conversation_id, lang, runner):
     socketio.start_background_task(job)
 
 
-def finish_turn(conversation_id, lang):
+def finish_turn(conversation_id: int, lang: str) -> None:
     live_clear(conversation_id)
     with INBOX_LOCK:
         leftover = INBOX.pop(conversation_id, [])
@@ -1158,7 +1172,7 @@ def finish_turn(conversation_id, lang):
         )
 
 
-def history_user_text(history):
+def history_user_text(history: List[dict[str, Any]]) -> str:
     for item in reversed(history):
         if item.get("role") != "user":
             continue
@@ -1175,7 +1189,14 @@ def history_user_text(history):
     return ""
 
 
-def learn_from_turn(conversation_id, settings, lang, user_text, reply_text, tools):
+def learn_from_turn(
+    conversation_id: int,
+    settings: dict[str, Any],
+    lang: str,
+    user_text: str,
+    reply_text: str,
+    tools: List[str],
+) -> None:
     try:
         result = learning.review_turn(settings, user_text, reply_text, tools)
     except Exception:
@@ -1209,7 +1230,7 @@ def learn_from_turn(conversation_id, settings, lang, user_text, reply_text, tool
         )
 
 
-def stream_reply(conversation_id, history, lang, user_id):
+def stream_reply(conversation_id: int, history: List[dict[str, Any]], lang: str, user_id: int) -> None:
     room = f"conv-{conversation_id}"
     started_at = time.monotonic()
     fallback_history = history
@@ -1372,18 +1393,15 @@ def stream_reply(conversation_id, history, lang, user_id):
                 ).start()
 
 
-def build_command_context(user, conversation_id, keep_message_id, lang, settings):
-    lang_box = {"value": lang}
+def build_command_context(user: User, conversation_id: int, keep_message_id: int, lang: str, settings: dict[str, Any]) -> dict[str, Any]:
     conv_row = db.session.get(Conversation, conversation_id)
     if conv_row is not None:
         settings = {**settings, "workspace": conversation_workspace(conv_row)}
-    settings_box = {"value": settings}
 
     def tr(key, **params):
-        return translate(lang_box["value"], key, **params)
+        return translate(lang, key, **params)
 
     def set_lang(code):
-        lang_box["value"] = code
         row = db.session.get(UserSettings, user.id)
         if row is None:
             row = UserSettings(user_id=user.id)
@@ -1393,8 +1411,7 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         db.session.commit()
 
     def save(updates):
-        settings_box["value"] = save_settings(user.id, updates)
-        return settings_box["value"]
+        return save_settings(user.id, updates)
 
     def set_workspace(path):
         workspace = os.path.abspath(os.path.expanduser(path))
@@ -1405,8 +1422,7 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
             conv.workspace = workspace
             conv.updated_at = utcnow()
             db.session.commit()
-            settings_box["value"] = {**settings_box["value"], "workspace": workspace}
-            return settings_box["value"]
+            return {**settings, "workspace": workspace}
         return save({"workspace": workspace})
 
     def message_count():
@@ -1429,9 +1445,7 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         return deleted
 
     def compact():
-        return compact_conversation(
-            conversation_id, settings_box["value"], lang_box["value"]
-        )
+        return compact_conversation(conversation_id, settings, lang)
 
     def conversation_tokens():
         rows = Message.query.filter_by(conversation_id=conversation_id).all()
@@ -1457,7 +1471,7 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         for message in conv.messages:
             if message.role == "command":
                 continue
-            who = "You" if message.role == "user" else settings_box["value"]["model"] or "Toz"
+            who = "You" if message.role == "user" else settings.get("model") or "Toz"
             lines.append(f"## {who}")
             lines.append(message.content)
             lines.append("")
@@ -1465,13 +1479,13 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         if not has_content:
             return ""
         filename = f"toz-{conv.id}-{utcnow():%Y%m%d-%H%M%S}.md"
-        target = Path(settings_box["value"]["workspace"]) / filename
+        target = Path(settings["workspace"]) / filename
         target.write_text("\n".join(lines), encoding="utf-8")
         return str(target)
 
     return {
         "t": tr,
-        "settings": settings_box["value"],
+        "settings": settings,
         "save": save,
         "set_workspace": set_workspace,
         "message_count": message_count,
@@ -1483,12 +1497,12 @@ def build_command_context(user, conversation_id, keep_message_id, lang, settings
         "clear_memory": memory.clear_memory,
         "stats": lambda: user_stats(user.id),
         "set_lang": set_lang,
-        "current_lang": lambda: lang_box["value"],
+        "current_lang": lambda: lang,
         "export": export,
     }
 
 
-def stream_command(conversation_id, name, arg, lang, user_id, keep_message_id):
+def stream_command(conversation_id: int, name: str, arg: str, lang: str, user_id: int, keep_message_id: int) -> None:
     room = f"conv-{conversation_id}"
     live_init(conversation_id)
     socketio.emit("stream_start", {"conversation_id": conversation_id}, to=room)
@@ -1518,14 +1532,14 @@ def stream_command(conversation_id, name, arg, lang, user_id, keep_message_id):
 
 
 @socketio.on("connect")
-def handle_connect():
+def handle_connect() -> None:
     with app.app_context():
         emit("server_ready", {"model": model_status(LOCAL_USER_ID)})
         emit("running_conversations", {"running": sorted(RUNNING)})
 
 
 @socketio.on("join")
-def handle_join(data):
+def handle_join(data: Optional[dict[str, Any]]) -> None:
     uid = LOCAL_USER_ID
     try:
         conversation_id = int((data or {}).get("conversation_id"))
@@ -1551,14 +1565,14 @@ def handle_join(data):
 
 
 @socketio.on("leave")
-def handle_leave(data):
+def handle_leave(data: Optional[dict[str, Any]]) -> None:
     conversation_id = (data or {}).get("conversation_id")
     if conversation_id:
         leave_room(f"conv-{conversation_id}")
 
 
 @socketio.on("tool_approval")
-def handle_tool_approval(data):
+def handle_tool_approval(data: Optional[dict[str, Any]]) -> None:
     data = data if isinstance(data, dict) else {}
     with PENDING_LOCK:
         item = PENDING.get(str(data.get("token") or ""))
@@ -1568,7 +1582,7 @@ def handle_tool_approval(data):
 
 
 @socketio.on("clarify_answer")
-def handle_clarify_answer(data):
+def handle_clarify_answer(data: Optional[dict[str, Any]]) -> None:
     data = data if isinstance(data, dict) else {}
     with PENDING_LOCK:
         item = PENDING.get(str(data.get("token") or ""))
@@ -1578,7 +1592,7 @@ def handle_clarify_answer(data):
 
 
 @socketio.on("stop_agent")
-def handle_stop_agent(data):
+def handle_stop_agent(data: Optional[dict[str, Any]]) -> None:
     data = data if isinstance(data, dict) else {}
     try:
         conversation_id = int(data.get("conversation_id"))
@@ -1594,7 +1608,7 @@ def handle_stop_agent(data):
 
 
 @socketio.on("send_message")
-def handle_send_message(data):
+def handle_send_message(data: Optional[dict[str, Any]]) -> None:
     data = data if isinstance(data, dict) else {}
     raw_content = data.get("content")
     content = raw_content.strip() if isinstance(raw_content, str) else ""
@@ -1742,7 +1756,7 @@ def handle_send_message(data):
         )
 
 
-def ensure_schema():
+def ensure_schema() -> None:
     inspector = sa_inspect(db.engine)
     settings_columns = {col["name"] for col in inspector.get_columns("user_settings")}
     if "effort" not in settings_columns:

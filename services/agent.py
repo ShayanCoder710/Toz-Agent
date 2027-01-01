@@ -3,6 +3,7 @@ import os
 import platform
 import shutil
 import sys
+from typing import Any, Callable, List, Optional
 
 import config
 from . import experience, memory
@@ -77,11 +78,11 @@ Answer style:
 """
 
 
-def language_name(lang):
+def language_name(lang: str) -> str:
     return "Persian (Farsi)" if lang == "fa" else "English"
 
 
-def system_info():
+def system_info() -> tuple[str, str]:
     if os.name == "nt":
         shell = "PowerShell" if shutil.which("pwsh") or shutil.which("powershell") else "cmd"
         return "Windows", shell
@@ -99,7 +100,7 @@ def system_info():
     return platform.system() or "Linux", "bash"
 
 
-def parse_arguments(raw):
+def parse_arguments(raw: Optional[str]) -> Optional[dict[str, Any]]:
     try:
         value = json.loads(raw or "{}")
     except ValueError:
@@ -107,7 +108,7 @@ def parse_arguments(raw):
     return value if isinstance(value, dict) else None
 
 
-def compact_old_tool_outputs(messages):
+def compact_old_tool_outputs(messages: List[dict[str, Any]]) -> None:
     tool_indexes = [
         index
         for index, message in enumerate(messages)
@@ -125,7 +126,7 @@ def compact_old_tool_outputs(messages):
         messages[index]["content"] = f"{head}\n... [{removed} characters omitted] ...\n{tail}"
 
 
-def image_message(attachments):
+def image_message(attachments: List[dict[str, Any]]) -> dict[str, Any]:
     parts = [{"type": "text", "text": "Image attached by the view_image tool:"}]
     for item in attachments:
         url = f"data:{item['mime']};base64,{item['data']}"
@@ -133,7 +134,7 @@ def image_message(attachments):
     return {"role": "user", "content": parts}
 
 
-def prune_old_images(messages, keep=1):
+def prune_old_images(messages: List[dict[str, Any]], keep: int = 1) -> None:
     seen = 0
     for message in reversed(messages):
         content = message.get("content")
@@ -146,7 +147,7 @@ def prune_old_images(messages, keep=1):
             message["content"] = "[An earlier image was omitted to save tokens.]"
 
 
-def message_chars(messages):
+def message_chars(messages: List[dict[str, Any]]) -> int:
     total = 0
     for message in messages:
         content = message.get("content")
@@ -165,7 +166,14 @@ def message_chars(messages):
     return total
 
 
-def run_agent(settings, history, lang, emit, usage=None, hooks=None):
+def run_agent(
+    settings: dict[str, Any],
+    history: List[dict[str, Any]],
+    lang: str,
+    emit: Callable[[dict[str, Any]], None],
+    usage: Optional[dict[str, Any]] = None,
+    hooks: Optional[dict[str, Any]] = None,
+) -> str:
     if usage is None:
         usage = {}
     usage.setdefault("prompt_tokens", 0)

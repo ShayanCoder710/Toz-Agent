@@ -74,3 +74,14 @@ TTS_MODEL = os.environ.get("TOZ_TTS_MODEL", "")
 VIDEO_MODEL = os.environ.get("TOZ_VIDEO_MODEL", "")
 # Local Stable Diffusion model used when the server has no image model
 SD_MODEL = os.environ.get("TOZ_SD_MODEL", "runwayml/stable-diffusion-v1-5")
+
+# UI limits
+TITLE_MAX_CHARS = 120
+TITLE_DISPLAY_MAX = 42
+SUMMARY_INPUT_MAX_CHARS = 16000
+COMPACT_BODY_MAX_CHARS = 1500
+QUEUE_CONTENT_MAX_CHARS = 8000
+USER_MESSAGE_MAX_CHARS = 2000
+TOKEN_SANITY_LIMIT = 2 ** 31
+API_KEY_MAX_CHARS = 500
+MODEL_MAX_CHARS = 200
