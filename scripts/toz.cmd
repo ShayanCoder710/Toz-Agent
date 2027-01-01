@@ -18,6 +18,7 @@ if /I "%~1"=="-h" goto :help
 if /I "%~1"=="update" goto :update
 if /I "%~1"=="uninstall" goto :uninstall
 if /I "%~1"=="doctor" goto :doctor
+if /I "%~1"=="voice" goto :voice
 echo Unknown command: %~1
 echo.
 call :usage
@@ -40,6 +41,10 @@ exit /b
 "__DIR__\.venv\Scripts\python.exe" "__DIR__\scripts\doctor.py"
 exit /b
 
+:voice
+"__DIR__\.venv\Scripts\python.exe" "__DIR__\scripts\voice_models.py" %2 %3 %4
+exit /b
+
 :help
 call :usage
 exit /b 0
@@ -54,5 +59,6 @@ echo   toz            Start Toz and open the browser
 echo   toz help       Show this help
 echo   toz update     Update Toz to the latest version
 echo   toz doctor     Check the tools Toz needs
+echo   toz voice      Download the small voice models (fa and en)
 echo   toz uninstall  Remove Toz and all its data
 exit /b 0

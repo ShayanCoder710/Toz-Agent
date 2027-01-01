@@ -64,6 +64,9 @@ MAX_CHAT_IMAGES = 4
 APPROVAL_TIMEOUT = 180
 CLARIFY_TIMEOUT = 600
 
+# 16 kHz 16-bit mono speech, at most 30 seconds per voice message
+VOICE_MAX_PCM_BYTES = 16000 * 2 * 30
+
 EFFORT_LEVELS = ("low", "medium", "high", "max", "ultra")
 DEFAULT_EFFORT = os.environ.get("TOZ_EFFORT", "medium").strip().lower()
 if DEFAULT_EFFORT not in EFFORT_LEVELS:

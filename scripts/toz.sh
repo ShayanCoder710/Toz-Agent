@@ -23,6 +23,7 @@ Commands:
   toz help       Show this help
   toz update     Update Toz to the latest version
   toz doctor     Check the tools Toz needs
+  toz voice      Download the small voice models (fa and en)
   toz uninstall  Remove Toz and all its data
 EOF
 }
@@ -53,6 +54,13 @@ case "${1:-}" in
     doctor)
         if [ -x "$DIR/.venv/bin/python" ] && [ -f "$DIR/scripts/doctor.py" ]; then
             exec "$DIR/.venv/bin/python" "$DIR/scripts/doctor.py"
+        fi
+        echo "Toz is not installed."
+        exit 1
+        ;;
+    voice)
+        if [ -x "$DIR/.venv/bin/python" ] && [ -f "$DIR/scripts/voice_models.py" ]; then
+            exec "$DIR/.venv/bin/python" "$DIR/scripts/voice_models.py" "${@:2}"
         fi
         echo "Toz is not installed."
         exit 1

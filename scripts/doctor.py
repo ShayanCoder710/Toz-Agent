@@ -119,6 +119,22 @@ def node_env():
     return env
 
 
+def check_voice():
+    section("Voice chat")
+    try:
+        import vosk  # noqa: F401
+    except Exception:
+        optional("Vosk", "speech to text: pip install -r requirements-voice.txt")
+    else:
+        ok("Vosk", "speech to text")
+    if shutil.which("piper"):
+        ok("Piper", "text to speech")
+    elif shutil.which("espeak-ng") or shutil.which("espeak"):
+        ok("eSpeak", "text to speech")
+    else:
+        optional("Piper", "text to speech: pip install -r requirements-voice.txt")
+
+
 def check_node():
     section("Browser")
     node = shutil.which("node")
@@ -234,6 +250,7 @@ def main():
     check_python()
     check_git()
     check_shell()
+    check_voice()
     check_node()
     check_speech()
     summary()

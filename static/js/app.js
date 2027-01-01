@@ -1093,6 +1093,13 @@ const voice = {
     speaking: false,
     voiceTurn: false,
     alwaysSpeak: false,
+    serverStt: false,
+    serverTts: false,
+    canInstall: false,
+    size: 0,
+    capture: null,
+    audio: null,
+    source: null,
 };
 
 function speechLang() {
@@ -1139,8 +1146,6 @@ function initVoice() {
         rec.onend = () => setListening(false);
         voice.recognition = rec;
     }
-    if (el.micBtn) el.micBtn.hidden = !voice.recognition;
-    if (el.speakBtn) el.speakBtn.hidden = !window.speechSynthesis;
     let saved = false;
     try {
         saved = localStorage.getItem("toz_voice_replies") === "1";
@@ -1148,30 +1153,236 @@ function initVoice() {
         saved = false;
     }
     voice.alwaysSpeak = saved && Boolean(window.speechSynthesis);
+    renderVoiceButtons();
+    loadVoiceStatus();
+}
+
+async function loadVoiceStatus() {
+    try {
+        const data = await api("/api/voice/status");
+        voice.serverStt = Boolean(data.stt && data.stt[LANG]);
+        voice.serverTts = Boolean(data.tts && data.tts[LANG]);
+        voice.canInstall = Boolean(data.can_install);
+        voice.size = Number((data.sizes && data.sizes[LANG]) || 0);
+    } catch {
+        voice.serverStt = false;
+        voice.serverTts = false;
+        voice.canInstall = false;
+    }
+    renderVoiceButtons();
+}
+
+function renderVoiceButtons() {
+    const micAvailable = voice.serverStt || Boolean(voice.recognition) || voice.canInstall;
+    if (el.micBtn) el.micBtn.hidden = !micAvailable;
+    if (el.speakBtn) el.speakBtn.hidden = !(voice.serverTts || window.speechSynthesis);
     renderSpeakButton();
 }
 
-function toggleMic() {
+function startRecognition() {
     const rec = voice.recognition;
-    if (!rec) {
-        toast(tr("mic_not_supported"), "error");
-        return;
-    }
-    if (voice.listening) {
-        try {
-            rec.stop();
-        } catch {
-            setListening(false);
-        }
-        return;
-    }
-    stopSpeaking();
+    if (!rec) return false;
     try {
         rec.start();
         setListening(true);
+        return true;
+    } catch {
+        setListening(false);
+        return false;
+    }
+}
+
+function stopRecognition() {
+    try {
+        voice.recognition.stop();
     } catch {
         setListening(false);
     }
+}
+
+async function startCapture() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        toast(tr("mic_not_supported"), "error");
+        return;
+    }
+    let stream;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+        toast(tr("mic_denied"), "error");
+        return;
+    }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) {
+        stream.getTracks().forEach((track) => track.stop());
+        toast(tr("mic_not_supported"), "error");
+        return;
+    }
+    const context = new Ctx();
+    const source = context.createMediaStreamSource(stream);
+    const processor = context.createScriptProcessor(4096, 1, 1);
+    const mute = context.createGain();
+    mute.gain.value = 0;
+    const capture = {
+        stream,
+        context,
+        source,
+        processor,
+        mute,
+        rate: context.sampleRate,
+        chunks: [],
+        heard: false,
+        quiet: 0,
+        started: Date.now(),
+    };
+    processor.onaudioprocess = (event) => {
+        if (voice.capture !== capture) return;
+        const input = event.inputBuffer.getChannelData(0);
+        const copy = new Float32Array(input.length);
+        copy.set(input);
+        capture.chunks.push(copy);
+        let sum = 0;
+        for (let i = 0; i < copy.length; i += 1) sum += copy[i] * copy[i];
+        const rms = Math.sqrt(sum / copy.length);
+        if (rms > 0.02) {
+            capture.heard = true;
+            capture.quiet = 0;
+        } else if (capture.heard) {
+            capture.quiet += copy.length / capture.rate;
+            if (capture.quiet > 1.1) finishCapture();
+        }
+        if ((Date.now() - capture.started) / 1000 > 20) finishCapture();
+    };
+    source.connect(processor);
+    processor.connect(mute);
+    mute.connect(context.destination);
+    voice.capture = capture;
+    setListening(true);
+}
+
+function stopCapture() {
+    const capture = voice.capture;
+    voice.capture = null;
+    if (!capture) return;
+    setListening(false);
+    try {
+        capture.processor.disconnect();
+        capture.source.disconnect();
+        capture.mute.disconnect();
+    } catch {
+        // already disconnected
+    }
+    capture.stream.getTracks().forEach((track) => track.stop());
+    capture.context.close().catch(() => {});
+}
+
+function finishCapture() {
+    const capture = voice.capture;
+    if (!capture) return;
+    stopCapture();
+    const pcm = buildPcm(capture.chunks, capture.rate);
+    if (!pcm) {
+        toast(tr("mic_empty"), "warning");
+        return;
+    }
+    transcribeAudio(pcm);
+}
+
+function buildPcm(chunks, rate) {
+    let total = 0;
+    for (const chunk of chunks) total += chunk.length;
+    if (!total) return null;
+    const merged = new Float32Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        merged.set(chunk, offset);
+        offset += chunk.length;
+    }
+    const ratio = rate / 16000;
+    const length = Math.floor(merged.length / ratio);
+    if (length < 1600) return null;
+    const pcm = new Int16Array(length);
+    for (let i = 0; i < length; i += 1) {
+        const start = Math.floor(i * ratio);
+        const end = Math.min(merged.length, Math.floor((i + 1) * ratio));
+        let sum = 0;
+        for (let j = start; j < end; j += 1) sum += merged[j];
+        const value = Math.max(-1, Math.min(1, sum / Math.max(1, end - start)));
+        pcm[i] = Math.round(value < 0 ? value * 32768 : value * 32767);
+    }
+    return pcm;
+}
+
+async function transcribeAudio(pcm) {
+    try {
+        const res = await fetch(`/api/voice/transcribe?lang=${LANG}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/octet-stream" },
+            body: pcm.buffer,
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data) throw new Error((data && data.error) || tr("mic_error"));
+        const text = String(data.text || "").trim();
+        if (!text) {
+            toast(tr("mic_empty"), "warning");
+            return;
+        }
+        el.input.value = text;
+        autoGrow();
+        updateSendState();
+        sendMessage(true);
+    } catch (err) {
+        toast(err.message || tr("mic_error"), "error");
+    }
+}
+
+function askVoiceInstall() {
+    showConfirmDialog({
+        titleKey: "voice_install_title",
+        content: tr("voice_install_body", { size: fa(voice.size) }),
+        noteKey: "voice_install_note",
+        buttons: [
+            { label: "voice_install_yes", primary: true, action: installVoice },
+            { label: "voice_install_no", action: () => {} },
+        ],
+        onCancel: () => {},
+    });
+}
+
+async function installVoice() {
+    toast(tr("voice_installing"), "info");
+    try {
+        await api("/api/voice/install", {
+            method: "POST",
+            body: JSON.stringify({ lang: LANG }),
+        });
+        await loadVoiceStatus();
+        toast(tr("voice_installed"), "success");
+    } catch (err) {
+        toast(err.message, "error");
+    }
+}
+
+async function toggleMic() {
+    if (voice.capture) {
+        finishCapture();
+        return;
+    }
+    if (voice.listening) {
+        stopRecognition();
+        return;
+    }
+    stopSpeaking();
+    if (voice.serverStt) {
+        await startCapture();
+        return;
+    }
+    if (startRecognition()) return;
+    if (voice.canInstall) {
+        askVoiceInstall();
+        return;
+    }
+    toast(tr("mic_not_supported"), "error");
 }
 
 function renderSpeakButton() {
@@ -1185,7 +1396,7 @@ function renderSpeakButton() {
 }
 
 function toggleReplies() {
-    if (!window.speechSynthesis) return;
+    if (!voice.serverTts && !window.speechSynthesis) return;
     if (voice.speaking) {
         stopSpeaking();
         return;
@@ -1213,17 +1424,21 @@ function speechText(value) {
 }
 
 function stopSpeaking() {
-    if (!window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
+    if (voice.audio) {
+        try {
+            voice.audio.pause();
+        } catch {
+            // already stopped
+        }
+        voice.audio = null;
+    }
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
     voice.speaking = false;
 }
 
-function speak(value) {
-    const synth = window.speechSynthesis;
-    if (!synth) return;
-    const text = speechText(value);
-    if (!text) return;
-    synth.cancel();
+function browserSpeak(text, lang) {
+    if (!window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = speechLang();
     utter.rate = 1.02;
@@ -1236,7 +1451,39 @@ function speak(value) {
     utter.onerror = () => {
         voice.speaking = false;
     };
-    synth.speak(utter);
+    window.speechSynthesis.speak(utter);
+}
+
+async function speak(value) {
+    const text = speechText(value);
+    if (!text) return;
+    stopSpeaking();
+    if (voice.serverTts) {
+        try {
+            const res = await fetch("/api/voice/speak", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ text, lang: LANG }),
+            });
+            if (!res.ok) throw new Error("tts");
+            const url = URL.createObjectURL(await res.blob());
+            const audio = new Audio(url);
+            voice.audio = audio;
+            voice.speaking = true;
+            const done = () => {
+                URL.revokeObjectURL(url);
+                if (voice.audio === audio) voice.audio = null;
+                voice.speaking = false;
+            };
+            audio.onended = done;
+            audio.onerror = done;
+            await audio.play();
+            return;
+        } catch {
+            voice.speaking = false;
+        }
+    }
+    browserSpeak(text);
 }
 
 function showConfirmDialog(opts) {
