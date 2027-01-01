@@ -27,6 +27,13 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "Could not reach the repository."
     exit 1
 }
+$localChanges = git -C $dir status --porcelain
+if ($LASTEXITCODE -eq 0 -and $localChanges) {
+    $stash = "toz-update-" + (Get-Date -Format "yyyyMMdd-HHmmss")
+    Write-Host "Saving your local changes in git stash '$stash'..."
+    git -C $dir stash push --include-untracked --message $stash
+    Write-Host "Your changes are safe. Restore them later with: git -C `"$dir`" stash pop"
+}
 git -C $dir reset --hard origin/main
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Could not update the repository."

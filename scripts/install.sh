@@ -27,6 +27,11 @@ fi
 
 if [ -d "$DIR/.git" ]; then
     if git -C "$DIR" fetch origin; then
+        if [ -n "$(git -C "$DIR" status --porcelain)" ]; then
+            STASH="toz-update-$(date +%Y%m%d-%H%M%S)"
+            echo "Saving your local changes in git stash '$STASH'..."
+            git -C "$DIR" stash push --include-untracked --message "$STASH" || true
+        fi
         git -C "$DIR" reset --hard origin/main || echo "Warning: could not update the repository. Continuing with the current files."
     else
         echo "Warning: could not reach the repository. Continuing with the current files."

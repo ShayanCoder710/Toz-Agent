@@ -21,6 +21,12 @@ if [ ! -d "$DIR/.git" ] || [ ! -x "$DIR/.venv/bin/python" ]; then
 fi
 
 git -C "$DIR" fetch origin
+if [ -n "$(git -C "$DIR" status --porcelain)" ]; then
+    STASH="toz-update-$(date +%Y%m%d-%H%M%S)"
+    echo "Saving your local changes in git stash '$STASH'..."
+    git -C "$DIR" stash push --include-untracked --message "$STASH"
+    echo "Your changes are safe. Restore them later with: git -C \"$DIR\" stash pop"
+fi
 git -C "$DIR" reset --hard origin/main
 cd "$DIR"
 
