@@ -39,7 +39,7 @@ if [ -d "$DIR/.git" ]; then
     if [ -x "$DIR/.venv/bin/python" ] && [ -f "$DIR/scripts/update.sh" ]; then
         exec bash "$DIR/scripts/update.sh"
     fi
-elif [ -e "$DIR" ]; then
+elif [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
     echo "$DIR already exists and is not a git repository. Move it away and run again."
     exit 1
 else

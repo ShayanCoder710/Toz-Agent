@@ -62,7 +62,7 @@ if (Test-Path (Join-Path $dir ".git")) {
         & $updateScript
         exit $LASTEXITCODE
     }
-} elseif (Test-Path $dir) {
+} elseif ((Test-Path $dir) -and (Get-ChildItem -Force -Path $dir | Select-Object -First 1)) {
     throw "$dir already exists and is not a git repository. Move it away and run again."
 } else {
     git clone $repo "$dir"
