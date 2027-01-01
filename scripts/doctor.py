@@ -129,8 +129,6 @@ def check_voice():
         ok("Vosk", "speech to text")
     if shutil.which("piper"):
         ok("Piper", "text to speech")
-    elif shutil.which("espeak-ng") or shutil.which("espeak"):
-        ok("eSpeak", "text to speech")
     else:
         optional("Piper", "text to speech: pip install -r requirements-voice.txt")
 
@@ -212,7 +210,7 @@ def check_speech():
         if powershell:
             engines.append(os.path.basename(powershell))
     else:
-        for name in ("espeak-ng", "espeak", "pico2wave", "say"):
+        for name in ("piper", "pico2wave", "say"):
             found = shutil.which(name)
             if found:
                 engines.append(name)

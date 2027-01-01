@@ -99,10 +99,6 @@ def piper_binary():
     return None
 
 
-def espeak_binary():
-    return shutil.which("espeak-ng") or shutil.which("espeak")
-
-
 def stt_ready(lang):
     return has_vosk() and stt_path(lang).is_dir()
 
@@ -112,9 +108,7 @@ def has_piper_model(lang):
 
 
 def tts_ready(lang):
-    if piper_binary() and has_piper_model(lang):
-        return True
-    return espeak_binary() is not None
+    return bool(piper_binary()) and has_piper_model(lang)
 
 
 def can_install():
@@ -241,39 +235,16 @@ def _piper(text, lang):
         return target.read_bytes()
 
 
-def _espeak(text, lang):
-    binary = espeak_binary()
-    if not binary:
-        return None
-    with tempfile.TemporaryDirectory() as folder:
-        target = Path(folder) / "speech.wav"
-        source = Path(folder) / "text.txt"
-        source.write_text(text[:2000], encoding="utf-8")
-        try:
-            proc = subprocess.run(
-                [binary, "-v", lang, "-f", str(source), "-w", str(target)],
-                capture_output=True,
-                timeout=120,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        if proc.returncode != 0 or not target.is_file() or target.stat().st_size <= 44:
-            return None
-        return target.read_bytes()
-
-
 def synthesize(text, lang=None):
     value = str(text or "").strip()
     if not value:
         raise VoiceError("text is required")
     lang = clean_lang(lang) if lang else lang_of_text(value)
-    audio = None
-    if piper_binary() and has_piper_model(lang):
-        audio = _piper(value, lang)
+    if not piper_binary() or not has_piper_model(lang):
+        raise VoiceError("the speech model is not installed")
+    audio = _piper(value, lang)
     if audio is None:
-        audio = _espeak(value, lang)
-    if audio is None:
-        raise VoiceError("no speech engine is available on this computer")
+        raise VoiceError("the speech engine could not make audio")
     return audio, "audio/wav"
 
 

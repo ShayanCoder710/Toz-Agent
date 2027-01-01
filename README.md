@@ -85,7 +85,7 @@ This installs the `toz` command with these subcommands:
 - `toz doctor` — check dependencies
 - `toz uninstall` — show the pip uninstall command
 
-With a pip install, chat history, settings, uploads and memory are kept in `~/.toz` (`%USERPROFILE%\.toz` on Windows), not in the repository. Set `TOZ_DATA_DIR` to use another folder. The app still needs `git` for `toz update`, Node.js for the browser tool and `ffmpeg`/`espeak-ng` for local speech if you want those tools.
+With a pip install, chat history, settings, uploads and memory are kept in `~/.toz` (`%USERPROFILE%\.toz` on Windows), not in the repository. Set `TOZ_DATA_DIR` to use another folder. The app still needs `git` for `toz update`, Node.js for the browser tool and `ffmpeg`/`piper` for local speech if you want those tools.
 
 ## Optional local image stack
 
@@ -238,7 +238,7 @@ You can also set these values with environment variables:
 - `web_search`: search the web for links and snippets.
 - `generate_image`: make an image from a text prompt.
 - `edit_image`: edit an existing image (change background, remove or add objects, restyle).
-- `generate_speech`: make a voice message from text; falls back to a local engine (espeak-ng/espeak/pico2wave on Linux, Windows SAPI on Windows, `say` on macOS).
+- `generate_speech`: make a voice message from text; falls back to a local engine (piper or pico2wave on Linux, Windows SAPI on Windows, `say` on macOS).
 - `browser`: open a page in headless Chromium, read text or take a screenshot. Needs Node.js, the `playwright` package and a Chromium, Chrome or Edge browser.
 - `generate_video`: make a short video from a text prompt.
 - `create_pdf`: build a PDF from a structured specification (pages, headings, text, lists, tables, images, cover and footer). It follows the `pdf` skill, renders with ReportLab, validates the file with pypdf and attaches it to the chat for download.
