@@ -27,6 +27,8 @@ const el = {
     askDock: $("#askDock"),
     scrollBottom: $("#scrollBottom"),
     attachBtn: $("#attachBtn"),
+    micBtn: $("#micBtn"),
+    speakBtn: $("#speakBtn"),
     attachPreview: $("#attachPreview"),
     fileInput: $("#fileInput"),
     input: $("#input"),
@@ -1043,7 +1045,7 @@ function clearAttachments() {
     updateSendState();
 }
 
-function sendMessage() {
+function sendMessage(fromVoice = false) {
     const content = el.input.value.trim();
     const attachments = state.attachments.map((item) => ({
         name: item.name,
@@ -1051,6 +1053,8 @@ function sendMessage() {
         data: item.data,
     }));
     if (!content && !attachments.length) return;
+    voice.voiceTurn = Boolean(fromVoice);
+    stopSpeaking();
     const isQueue = content.startsWith("/q ") || content.startsWith("/q\n");
     const langCommand = isQueue ? null : content.match(/^\/lang\s+(fa|en)\s*$/i);
     state.langAfterTurn = langCommand ? langCommand[1].toLowerCase() : null;
@@ -1081,6 +1085,158 @@ function sendMessage() {
     clearAttachments();
     updateSendState();
     socket.emit("send_message", payload);
+}
+
+const voice = {
+    recognition: null,
+    listening: false,
+    speaking: false,
+    voiceTurn: false,
+    alwaysSpeak: false,
+};
+
+function speechLang() {
+    return LANG === "fa" ? "fa-IR" : "en-US";
+}
+
+function setListening(on) {
+    voice.listening = on;
+    if (!el.micBtn) return;
+    el.micBtn.classList.toggle("is-active", on);
+    el.micBtn.setAttribute("aria-pressed", String(on));
+    const label = tr(on ? "mic_listening" : "mic_button");
+    el.micBtn.title = label;
+    el.micBtn.setAttribute("aria-label", label);
+}
+
+function initVoice() {
+    const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (Ctor) {
+        const rec = new Ctor();
+        rec.continuous = false;
+        rec.interimResults = true;
+        rec.maxAlternatives = 1;
+        rec.lang = speechLang();
+        rec.onresult = (event) => {
+            let text = "";
+            for (let i = 0; i < event.results.length; i += 1) {
+                text += event.results[i][0].transcript;
+            }
+            el.input.value = text.trim();
+            autoGrow();
+            updateSendState();
+            const last = event.results[event.results.length - 1];
+            if (last && last.isFinal && el.input.value.trim()) {
+                if (voice.listening) rec.stop();
+                sendMessage(true);
+            }
+        };
+        rec.onerror = (event) => {
+            if (event.error === "aborted") return;
+            const blocked = event.error === "not-allowed" || event.error === "service-not-allowed";
+            toast(tr(blocked ? "mic_denied" : "mic_error"), "error");
+        };
+        rec.onend = () => setListening(false);
+        voice.recognition = rec;
+    }
+    if (el.micBtn) el.micBtn.hidden = !voice.recognition;
+    if (el.speakBtn) el.speakBtn.hidden = !window.speechSynthesis;
+    let saved = false;
+    try {
+        saved = localStorage.getItem("toz_voice_replies") === "1";
+    } catch {
+        saved = false;
+    }
+    voice.alwaysSpeak = saved && Boolean(window.speechSynthesis);
+    renderSpeakButton();
+}
+
+function toggleMic() {
+    const rec = voice.recognition;
+    if (!rec) {
+        toast(tr("mic_not_supported"), "error");
+        return;
+    }
+    if (voice.listening) {
+        try {
+            rec.stop();
+        } catch {
+            setListening(false);
+        }
+        return;
+    }
+    stopSpeaking();
+    try {
+        rec.start();
+        setListening(true);
+    } catch {
+        setListening(false);
+    }
+}
+
+function renderSpeakButton() {
+    if (!el.speakBtn) return;
+    const on = voice.alwaysSpeak;
+    el.speakBtn.classList.toggle("is-active", on);
+    el.speakBtn.setAttribute("aria-pressed", String(on));
+    const label = tr(on ? "tts_on" : "tts_off");
+    el.speakBtn.title = label;
+    el.speakBtn.setAttribute("aria-label", label);
+}
+
+function toggleReplies() {
+    if (!window.speechSynthesis) return;
+    if (voice.speaking) {
+        stopSpeaking();
+        return;
+    }
+    voice.alwaysSpeak = !voice.alwaysSpeak;
+    try {
+        localStorage.setItem("toz_voice_replies", voice.alwaysSpeak ? "1" : "0");
+    } catch {
+        return;
+    }
+    renderSpeakButton();
+}
+
+function speechText(value) {
+    const text = String(value || "")
+        .replace(/```[\s\S]*?```/g, " ")
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/`([^`]*)`/g, "$1")
+        .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+[.)])\s*/gm, " ")
+        .replace(/[*_~|]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+    return text.length > 900 ? `${text.slice(0, 900)}…` : text;
+}
+
+function stopSpeaking() {
+    if (!window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
+    voice.speaking = false;
+}
+
+function speak(value) {
+    const synth = window.speechSynthesis;
+    if (!synth) return;
+    const text = speechText(value);
+    if (!text) return;
+    synth.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = speechLang();
+    utter.rate = 1.02;
+    utter.onstart = () => {
+        voice.speaking = true;
+    };
+    utter.onend = () => {
+        voice.speaking = false;
+    };
+    utter.onerror = () => {
+        voice.speaking = false;
+    };
+    synth.speak(utter);
 }
 
 function showConfirmDialog(opts) {
@@ -1802,7 +1958,9 @@ function handleStreamEnd({ conversation_id, message }) {
     }
     if (message && message.role === "assistant" && String(message.content || "").trim()) {
         playReplyChime();
+        if (voice.alwaysSpeak || voice.voiceTurn) speak(message.content);
     }
+    voice.voiceTurn = false;
 }
 
 async function refreshConversationMeta(conversationId) {
@@ -2624,6 +2782,8 @@ function bindEvents() {
     });
 
     el.attachBtn.addEventListener("click", () => el.fileInput.click());
+    el.micBtn.addEventListener("click", toggleMic);
+    el.speakBtn.addEventListener("click", toggleReplies);
     el.fileInput.addEventListener("change", () => {
         if (el.fileInput.files && el.fileInput.files.length) addImageFiles(el.fileInput.files);
         el.fileInput.value = "";
@@ -2814,6 +2974,7 @@ function init() {
         el.menuBtn.setAttribute("aria-label", tr("open_conversations"));
     }
     bindEvents();
+    initVoice();
     syncUltra();
     initKnight();
     connectSocket();

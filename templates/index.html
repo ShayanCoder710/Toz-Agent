@@ -12,7 +12,7 @@
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='images/favicon.png') }}">
     <link rel="preload" href="{{ url_for('static', filename='fonts/Vazirmatn-Variable.woff2', v='2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='bootstrap-icons/bootstrap-icons.min.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='35') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='36') }}">
 </head>
 <body>
     <a class="skip-link" href="#input">{{ t('skip_to_input') }}</a>
@@ -132,6 +132,12 @@
                     </div>
                     <button type="button" class="attach-btn" id="attachBtn" aria-label="{{ t('attach_image') }}" title="{{ t('attach_image') }}">
                         <i class="bi bi-image" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="voice-btn" id="micBtn" aria-label="{{ t('mic_button') }}" title="{{ t('mic_button') }}" aria-pressed="false">
+                        <i class="bi bi-mic" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" class="voice-btn" id="speakBtn" aria-label="{{ t('tts_off') }}" title="{{ t('tts_off') }}" aria-pressed="false">
+                        <i class="bi bi-volume-up" aria-hidden="true"></i>
                     </button>
                     <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
                     <div class="effort-pick">
@@ -346,6 +352,6 @@
     <script>window.TOZ_LANG = {{ lang|tojson }}; window.TOZ_I18N = {{ js_i18n|tojson }};</script>
     <script src="{{ url_for('static', filename='js/socket.io.min.js') }}" defer></script>
     <script src="{{ url_for('static', filename='js/chart.umd.min.js') }}" defer></script>
-    <script type="module" src="{{ url_for('static', filename='js/app.js', v='41') }}"></script>
+    <script type="module" src="{{ url_for('static', filename='js/app.js', v='42') }}"></script>
 </body>
 </html>
