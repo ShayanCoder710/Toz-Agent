@@ -109,6 +109,7 @@ const state = {
     effort: "medium",
     profiles: [],
     editingProfileId: null,
+    langAfterTurn: null,
 };
 
 let renderQueued = false;
@@ -1051,6 +1052,8 @@ function sendMessage() {
     }));
     if (!content && !attachments.length) return;
     const isQueue = content.startsWith("/q ") || content.startsWith("/q\n");
+    const langCommand = isQueue ? null : content.match(/^\/lang\s+(fa|en)\s*$/i);
+    state.langAfterTurn = langCommand ? langCommand[1].toLowerCase() : null;
     if (isQueue && attachments.length) {
         toast(tr("queue_text_only"), "warning");
         return;
@@ -1795,6 +1798,13 @@ function handleStreamEnd({ conversation_id, message }) {
     updateStopButton();
     refreshConversationMeta(message.conversation_id);
     scrollToBottom();
+    if (state.langAfterTurn && message && message.role === "command") {
+        const code = state.langAfterTurn;
+        state.langAfterTurn = null;
+        const next = window.location.pathname + window.location.search;
+        window.location.href = `/lang/${code}?next=${encodeURIComponent(next)}`;
+        return;
+    }
     if (message && message.role === "assistant" && String(message.content || "").trim()) {
         playReplyChime();
     }
