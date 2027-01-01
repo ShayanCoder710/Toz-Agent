@@ -51,6 +51,7 @@ toz_agent = [
     "static/js/*",
     "static/fonts/*",
     "static/images/*",
+    "static/images/knight/*",
     "static/bootstrap-icons/bootstrap-icons.min.css",
     "static/bootstrap-icons/fonts/*",
     "SKILL.md",
