@@ -137,15 +137,24 @@ class ModelClient:
             efforts.append("")
         last_error = None
         for effort in efforts:
+            produced = False
             try:
-                yield from self._stream_chat_once(
+                for kind, value in self._stream_chat_once(
                     messages, tools, effort, cancel_check=cancel_check, max_tokens=max_tokens
-                )
+                ):
+                    if kind != "usage":
+                        produced = True
+                    yield kind, value
                 return
             except ModelError as exc:
                 message = str(exc).lower()
-                if not effort or not any(
-                    word in message for word in ("effort", "unsupported", "unknown", "invalid", "extra")
+                if (
+                    produced
+                    or not effort
+                    or not any(
+                        word in message
+                        for word in ("effort", "unsupported", "unknown", "invalid", "extra")
+                    )
                 ):
                     raise
                 last_error = exc
