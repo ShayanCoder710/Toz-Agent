@@ -31,11 +31,6 @@ image = [
     "torch>=2.0.0",
     "accelerate>=0.20.0",
 ]
-# Optional voice chat: small, local speech-to-text and text-to-speech for fa and en
-voice = [
-    "vosk>=0.3.45",
-    "piper-tts>=1.2.0",
-]
 
 [project.scripts]
 toz = "toz_agent.toz_cli:main"
@@ -62,5 +57,4 @@ toz_agent = [
     "SKILL.md",
     "browser_runner.js",
     "scripts/doctor.py",
-    "scripts/voice_models.py",
 ]

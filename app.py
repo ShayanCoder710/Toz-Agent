@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from flask import Flask, Response, g, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask import Flask, g, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask_socketio import SocketIO, emit, join_room, leave_room
 from extensions import db
 from sqlalchemy import inspect as sa_inspect, text
@@ -31,7 +31,7 @@ from models import (
     utcnow,
     conversation_workspace,
 )
-from services import experience, facts, learning, memory, voice
+from services import experience, facts, learning, memory
 from services.commands import parse_command, run_command
 from services.i18n import TRANSLATIONS, get_lang, t, translate
 from services.llm import ModelClient, ModelError, normalize_base_url
@@ -721,51 +721,6 @@ def delete_fact(fact_id: int) -> Any:
 @settings_bp.get("/api/running")
 def running() -> Any:
     return jsonify({"running": sorted(RUNNING)})
-
-
-@settings_bp.get("/api/voice/status")
-def voice_status() -> Any:
-    return jsonify(voice.status())
-
-
-@settings_bp.post("/api/voice/transcribe")
-def voice_transcribe() -> Any:
-    audio = request.get_data(cache=False, as_text=False)
-    if not audio:
-        return jsonify({"error": t("mic_empty")}), 400
-    if len(audio) > config.VOICE_MAX_PCM_BYTES:
-        return jsonify({"error": t("mic_error")}), 413
-    lang = request.args.get("lang") or (request.get_json(silent=True) or {}).get("lang")
-    try:
-        text = voice.transcribe(audio, lang)
-    except voice.VoiceError as exc:
-        return jsonify({"error": str(exc)}), 503
-    return jsonify({"text": text})
-
-
-@settings_bp.post("/api/voice/speak")
-def voice_speak() -> Any:
-    payload = request.get_json(silent=True) or {}
-    text = str(payload.get("text") or "").strip()[:2000]
-    if not text:
-        return jsonify({"error": t("mic_empty")}), 400
-    try:
-        audio, mime = voice.synthesize(text, payload.get("lang"))
-    except voice.VoiceError as exc:
-        return jsonify({"error": str(exc)}), 503
-    response = Response(audio, mimetype=mime)
-    response.headers["Cache-Control"] = "no-store"
-    return response
-
-
-@settings_bp.post("/api/voice/install")
-def voice_install() -> Any:
-    payload = request.get_json(silent=True) or {}
-    try:
-        result = voice.install(payload.get("lang"))
-    except voice.VoiceError as exc:
-        return jsonify({"error": str(exc)}), 502
-    return jsonify(result)
 
 
 def shutdown_process() -> None:

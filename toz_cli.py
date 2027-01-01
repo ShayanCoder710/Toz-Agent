@@ -20,7 +20,6 @@ Commands:
   toz help       Show this help
   toz update     Update Toz to the latest version
   toz doctor     Check the tools Toz needs
-  toz voice      Download the small voice models (fa and en)
   toz uninstall  Show how to remove Toz and its data"""
 
 
@@ -76,14 +75,6 @@ def run_update():
     )
 
 
-def run_voice():
-    script = PACKAGE_DIR / "scripts" / "voice_models.py"
-    if not script.is_file():
-        print("scripts/voice_models.py was not found")
-        return 1
-    return subprocess.call([sys.executable, str(script)] + sys.argv[2:])
-
-
 def run_uninstall():
     print("To uninstall Toz with pip:")
     print(f"  {sys.executable} -m pip uninstall toz-agent")
@@ -105,8 +96,6 @@ def main():
         return run_update()
     elif command == "doctor":
         return run_doctor()
-    elif command == "voice":
-        return run_voice()
     elif command == "uninstall":
         return run_uninstall()
     else:

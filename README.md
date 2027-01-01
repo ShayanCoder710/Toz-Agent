@@ -22,7 +22,6 @@ Toz is a local AI agent that runs on your Linux, Windows or macOS laptop. Its fa
 - Long-term memory and personalization: chat history, settings and your preferences are stored in SQLite. Facts (your profile, the agent's notes and learned lessons) live in the `facts` table of the same database and are given to the model in every chat. The Facts panel in the sidebar (or `/facts`) shows all of them and lets you add, edit or delete each fact. The `recall` tool uses keyword search over facts and past conversations, and `/memory` shows or clears memory. Old `instance/memories/` files are imported once into the table.
 - Lower token cost over time: the fixed part of the system prompt is separate from memory so server caching works better, long chats are summarized automatically, the agent reuses memory and learned lessons instead of rediscovering things, and the average tokens per reply is shown in `/stats` and the stats panel with a comparison to last week.
 - Send images in chat: paste (Ctrl+V), drag and drop, or pick a file with the image button. Images are resized for the model and sent only with that message; later messages keep a short path so `view_image` can look again.
-- Talk to the agent: the microphone button turns your speech into a message and sends it, and the speaker button reads replies aloud. With the small voice models installed (`toz voice`, about 40 to 60 MB per language) speech to text and text to speech run locally in any browser, even offline; without them the app falls back to the speech features of the browser.
 - Message queue with `/q`: the message is sent after the agent finishes. You can see queued messages and edit or delete them until they are sent. If you send a normal message while the agent is busy, the app asks whether to deliver it now or keep it in the queue.
 - Saved conversations in SQLite, rename and delete, stats with a chart.
 - In long chats, old messages are summarized automatically so the model always sees only the summary and recent messages. `/compact` does the same by hand. The token count and duration of each reply appear next to its clock time, and `/status` shows the conversation token total and summary state.
@@ -85,7 +84,7 @@ This installs the `toz` command with these subcommands:
 - `toz doctor` — check dependencies
 - `toz uninstall` — show the pip uninstall command
 
-With a pip install, chat history, settings, uploads and memory are kept in `~/.toz` (`%USERPROFILE%\.toz` on Windows), not in the repository. Set `TOZ_DATA_DIR` to use another folder. The app still needs `git` for `toz update`, Node.js for the browser tool and `ffmpeg`/`piper` for local speech if you want those tools.
+With a pip install, chat history, settings, uploads and memory are kept in `~/.toz` (`%USERPROFILE%\.toz` on Windows), not in the repository. Set `TOZ_DATA_DIR` to use another folder. The app still needs `git` for `toz update`, Node.js for the browser tool and `ffmpeg`/`espeak-ng` for local speech if you want those tools.
 
 ## Optional local image stack
 
@@ -238,7 +237,7 @@ You can also set these values with environment variables:
 - `web_search`: search the web for links and snippets.
 - `generate_image`: make an image from a text prompt.
 - `edit_image`: edit an existing image (change background, remove or add objects, restyle).
-- `generate_speech`: make a voice message from text; falls back to a local engine (piper or pico2wave on Linux, Windows SAPI on Windows, `say` on macOS).
+- `generate_speech`: make a voice message from text; falls back to a local engine (espeak-ng/espeak/pico2wave on Linux, Windows SAPI on Windows, `say` on macOS).
 - `browser`: open a page in headless Chromium, read text or take a screenshot. Needs Node.js, the `playwright` package and a Chromium, Chrome or Edge browser.
 - `generate_video`: make a short video from a text prompt.
 - `create_pdf`: build a PDF from a structured specification (pages, headings, text, lists, tables, images, cover and footer). It follows the `pdf` skill, renders with ReportLab, validates the file with pypdf and attaches it to the chat for download.

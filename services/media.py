@@ -410,7 +410,6 @@ def _local_speech(text):
         piper = shutil.which("piper")
         if piper:
             piper_dirs = [
-                str(Path(config.DATA_DIR) / "instance" / "models" / "voice"),
                 "/usr/share/piper/models",
                 "/usr/local/share/piper/models",
                 "/opt/piper/models",
@@ -445,6 +444,23 @@ def _local_speech(text):
                         return _speech_format(wav)
                 except Exception:
                     pass
+        
+        # Try espeak-ng/espeak as fallback
+        exe = shutil.which("espeak-ng") or shutil.which("espeak")
+        if exe:
+            lang = "fa" if re.search(r"[\u0600-\u06FF]", text) else "en"
+            source = Path(tmp) / "text.txt"
+            source.write_text(text[:8000], encoding="utf-8")
+            try:
+                proc = subprocess.run(
+                    [exe, "-v", lang, "-f", str(source), "-w", str(wav)],
+                    capture_output=True,
+                    timeout=120,
+                )
+            except Exception:
+                proc = None
+            if proc is not None and proc.returncode == 0 and wav.is_file() and wav.stat().st_size > 44:
+                return _speech_format(wav)
         
         # Try pico2wave for English text
         pico = shutil.which("pico2wave")
